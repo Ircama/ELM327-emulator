@@ -7,16 +7,24 @@ on: [push]
 jobs:
   build:
 
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         # version range and latest minor release (possibly 3.9.1)
-        python-version: ['3.8', '3.9', '3.10', '3.11', '3.12', '3.13', '3.14', '3.x']
+        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14', '3.15', '3.x']
+        os: [ubuntu-latest]
+        include:
+          # Python 3.8 and 3.9 builds are not available on Ubuntu 26.04 (ubuntu-latest)
+          - python-version: '3.8'
+            os: ubuntu-24.04
+          - python-version: '3.9'
+            os: ubuntu-24.04
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       with:
         python-version: ${{ matrix.python-version }}
     - name: Install dependencies
