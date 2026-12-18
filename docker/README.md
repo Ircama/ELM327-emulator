@@ -7,7 +7,7 @@ Runs ELM327-emulator as a TCP server on port `35000`, simulating a car behind an
 | File | Purpose |
 |---|---|
 | `Dockerfile` | `python:3.14-slim` + `pip install .` of this repository, starts `python3 -m elm -n 35000 -i 0.0.0.0 -s car` |
-| `docker-compose.yaml` | builds the image (context = repository root), publishes port `35000`, keeps an interactive console (`stdin_open`, `tty`), `restart: unless-stopped` |
+| `docker-compose.yaml` | builds the image (context = repository root), publishes port `35000` on the host loopback interface, keeps an interactive console (`stdin_open`, `tty`), `restart: unless-stopped` |
 
 The `-s car` option selects the emulator's **car** scenario (engine running, speed, RPM, temperatures, fuel trims, O2 sensors, catalyst temperatures, …).
 
@@ -27,8 +27,13 @@ Without Compose, from the repository root:
 
 ```bash
 docker build -f docker/Dockerfile -t elm327-emulator .
-docker run -it --rm -p 35000:35000 elm327-emulator
+docker run -it --rm -p 127.0.0.1:35000:35000 elm327-emulator
 ```
+
+The emulator listens on all interfaces inside the container, but these examples
+publish it only on `127.0.0.1` on the Docker host. To allow remote clients, bind
+the published port explicitly to a trusted host interface and restrict access
+with a firewall: the emulator does not authenticate clients.
 
 ## Quick check
 
@@ -36,7 +41,7 @@ ELM327 is a plain text protocol (commands end with `\r`, the prompt is `>`):
 
 ```bash
 (printf 'ATZ\r'; sleep 1; printf 'ATE0\r'; sleep 0.5; printf '010D\r'; sleep 0.5; printf 'ATRV\r'; sleep 0.5) \
-  | nc localhost 35000 | tr '\r' '\n'
+  | nc 127.0.0.1 35000 | tr '\r' '\n'
 ```
 
 ```text

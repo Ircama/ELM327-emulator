@@ -6,7 +6,7 @@ services:
     image: elm327-emulator
     container_name: elm327-emulator
     ports:
-      - "35000:35000"
+      - "127.0.0.1:35000:35000"
     stdin_open: true   # the emulator runs an interactive console by default
     tty: true
     restart: unless-stopped

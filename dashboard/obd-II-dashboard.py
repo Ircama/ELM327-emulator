@@ -40,6 +40,7 @@ import json
 import locale
 import os
 import socket
+import sys
 import threading
 import time
 from collections import deque
@@ -224,6 +225,7 @@ class Recorder:
         self.settings = settings
         self.targets = []         # list of (set of PIDs or None for "all", path)
         self._files = {}          # abs path -> (file, csv writer)
+        self.errors = {}
 
     @staticmethod
     def parse(spec):
@@ -246,10 +248,10 @@ class Recorder:
             new = not os.path.exists(key) or os.path.getsize(key) == 0
             f = open(key, "a", newline="", encoding="utf-8")
             w = csv.writer(f)
+            self._files[key] = (f, w)
             if new:
                 w.writerow(self.HEADER)
                 f.flush()
-            self._files[key] = (f, w)
         self.targets.append((pids, key))
 
     def pids(self):
@@ -270,20 +272,20 @@ class Recorder:
         name, unit = PIDS[pid][0], PIDS[pid][1]
         ts = datetime.datetime.fromtimestamp(t).astimezone().isoformat(timespec="milliseconds")
         row = [ts, f"{t:.3f}", pid, name, f"{value:.6g}", unit]
-        for path in paths:
+        for path in paths.difference(self.errors):
             f, w = self._files[path]
             try:
                 w.writerow(row)
                 f.flush()             # keep data even if the program is killed
-            except OSError:
-                pass
+            except OSError as e:
+                self.errors[path] = e
 
     def close(self):
-        for f, _ in self._files.values():
+        for path, (f, _) in self._files.items():
             try:
                 f.close()
-            except OSError:
-                pass
+            except OSError as e:
+                self.errors.setdefault(path, e)
         self._files.clear()
 
 
@@ -304,12 +306,12 @@ class Poller(threading.Thread):
         self.cycle_ms = 0
         self.history = {}         # pid -> deque[(timestamp, value)]
         self.focus = None         # when set, only this PID is polled (faster chart)
-        self._stop = threading.Event()
+        self._stop_event = threading.Event()
         self._reconnect = threading.Event()
         self.elm = None
 
     def stop(self):
-        self._stop.set()
+        self._stop_event.set()
 
     def reconnect(self):
         self._reconnect.set()
@@ -376,7 +378,7 @@ class Poller(threading.Thread):
         return func({p: d["value"] for p, d in src.items()})
 
     def run(self):
-        while not self._stop.is_set():
+        while not self._stop_event.is_set():
             if self._reconnect.is_set():
                 self._reconnect.clear()
                 self.connected = False
@@ -388,12 +390,12 @@ class Poller(threading.Thread):
                 except (OSError, TimeoutError, ConnectionError) as e:
                     self.connected = False
                     self.status = f"connection error: {e}"
-                    self._stop.wait(2.0)
+                    self._stop_event.wait(2.0)
                     continue
 
             start = time.time()
             for pid in self.poll_list():
-                if self._stop.is_set() or self._reconnect.is_set():
+                if self._stop_event.is_set() or self._reconnect.is_set():
                     break
                 if pid in DERIVED:
                     value = self._derive(pid, start)
@@ -414,7 +416,7 @@ class Poller(threading.Thread):
                     self.status = f"disconnected: {e}"
                     break
             self.cycle_ms = (time.time() - start) * 1000
-            self._stop.wait(max(0.0, self.settings.interval - (time.time() - start)))
+            self._stop_event.wait(max(0.0, self.settings.interval - (time.time() - start)))
         if self.elm:
             self.elm.close()
 
@@ -516,7 +518,10 @@ class App:
         safe_addstr(scr, 1, 1, f"{self.p.version}  │  refresh: {self.s.interval:g} s"
                                f"  │  cycle: {self.p.cycle_ms:.0f} ms  │  {time.strftime('%H:%M:%S')}")
         rec = self.p.recorder
-        if rec and rec.targets:
+        if rec and rec.errors:
+            safe_addstr(scr, 2, 1, "CSV recording error; see details on exit",
+                        curses.color_pair(3) | curses.A_BOLD)
+        elif rec and rec.targets:
             files = sorted({os.path.basename(path) for _, path in rec.targets})
             safe_addstr(scr, 2, 1, f"● REC {len(rec.pids())} PID(s) → {', '.join(files)}",
                         curses.color_pair(3) | curses.A_BOLD)
@@ -856,12 +861,16 @@ def main():
         curses.wrapper(lambda scr: App(scr, settings, poller).run())
     finally:
         poller.stop()
-        poller.join(timeout=5)        # let the last sample reach the files
+        poller.join()
         recorder.close()
-        settings.save()
+        for path, error in recorder.errors.items():
+            print(f"CSV recording failed for {path}: {error}", file=sys.stderr)
         for pids, path in recorder.targets:
-            print(f"recorded {'all' if pids is None else ','.join(sorted(pids))} → {path}")
+            if path not in recorder.errors:
+                print(f"recorded {'all' if pids is None else ','.join(sorted(pids))} → {path}")
+        settings.save()
+    return 1 if recorder.errors else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

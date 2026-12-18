@@ -142,6 +142,11 @@ python3 obd-II-dashboard.py --interval 0.2 --record FH,FK=fuel.csv
 
 While recording, the main screen shows `● REC n PID(s) → files` and a chart shows `● REC → file` when its parameter is recorded. On exit the dashboard prints what was written where.
 
+If a CSV write fails, the dashboard warns on the main screen and stops writing
+to the affected file without interrupting other recordings. On exit, any CSV
+write or close error is reported to standard error and the dashboard returns
+exit status `1`.
+
 **Format** – "long" CSV, one row per sample, UTF-8, header written only when the file is new:
 
 ```csv
