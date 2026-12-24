@@ -81,6 +81,7 @@ class SlcanServer:
         self.rx_id = None  # CAN identifier of the assembled message
         self.rx_length = None  # ISO-TP expected length
         self.tx_queue = []  # pending CAN frames of the answer
+        self.request_id = None  # CAN identifier of the request being answered
         self.awaiting_fc = None  # answer waiting for a flow control frame
         self.fc_deadline = 0  # deadline of the flow control frame
         self.flow_control = None  # flow control frame received from the tester
@@ -155,7 +156,7 @@ class SlcanServer:
                 self.handle_line(line)
             # A long answer is sent after the flow control frame of the tester
             if self.awaiting_fc is not None and (
-                    self.flow_control == self.awaiting_fc or
+                    self.is_flow_control_expected() or
                     time.time() > self.fc_deadline):
                 if self.flow_control is None:
                     logging.debug(
@@ -282,6 +283,7 @@ class SlcanServer:
         if not cmd:
             return
         self.rx_id = can_id
+        self.request_id = can_id
         try:
             self.emulator.counters['cmd_set_header'] = can_id
             # The communication protocol is fixed (CAN): do not simulate the
@@ -356,8 +358,26 @@ class SlcanServer:
             if frame[0] & 0xF0 == ISO_TP_FIRST_FRAME and self.tx_queue:
                 # Long answer: wait for the flow control frame of the tester
                 self.awaiting_fc = header
+                self.flow_control = None  # ignore frames received before
                 self.fc_deadline = time.time() + SLCAN_FC_TIMEOUT
                 return
+
+    def is_flow_control_expected(self):
+        """
+        Check whether the received flow control frame is for the pending
+        answer. The tester sends it to the physical address of the ECU, also
+        when the request was functional (7DF or 18DB33F1).
+
+        :return: True if the consecutive frames can be sent
+        """
+        if self.flow_control is None:
+            return False
+        if self.flow_control == self.request_id:
+            return True
+        ecu = self.awaiting_fc
+        if len(ecu) == 8:  # 18DAF110 is answered with 18DA10F1
+            return self.flow_control == ecu[:4] + ecu[6:] + ecu[4:6]
+        return self.flow_control == '%03X' % (int(ecu, 16) - 8)  # 7E8: 7E0
 
     def send_frame(self, can_id, data):
         """
