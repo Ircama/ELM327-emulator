@@ -976,24 +976,27 @@ class Elm:
                 except Exception as e:
                     logging.critical("Error while processing %s:\n%s\n%s",
                                      repr(self.cmd), e, traceback.format_exc())
-                    continue
-                if resp is not None:
-                    try:
-                        self.handle_response(
-                            resp,
-                            do_write=True,
-                            request_header=request_header,
-                            request_data=request_data)
-                    except Exception as e:
-                        # A response problem (typically a client that dropped
-                        # the connection) must not terminate the emulator
-                        # thread: log it and keep serving.
-                        logging.critical(
-                            "Error while responding to %s:\n%s\n%s",
-                            repr(self.cmd), e, traceback.format_exc())
-                        continue
+                    request_header, request_data = None, None
+                    resp = self.ELM_R_UNKNOWN
             else:
                 logging.warning("Invalid request: %s", repr(self.cmd))
+                request_header, request_data = None, None
+                resp = self.ELM_R_UNKNOWN
+            if resp is not None:
+                try:
+                    self.handle_response(
+                        resp,
+                        do_write=True,
+                        request_header=request_header,
+                        request_data=request_data)
+                except Exception as e:
+                    # A response problem (typically a client that dropped
+                    # the connection) must not terminate the emulator
+                    # thread: log it and keep serving.
+                    logging.critical(
+                        "Error while responding to %s:\n%s\n%s",
+                        repr(self.cmd), e, traceback.format_exc())
+                    continue
         return True
 
     def accept_connection(self):
@@ -2036,6 +2039,9 @@ class Elm:
         # Sanitize cmd (request has all unspaced uppercase chars)
         cmd = (cmd or '').translate(
             (cmd or '').maketrans('', '', string.whitespace)).upper()
+        # Answer to a request which cannot be processed: a hexadecimal request
+        # is sent to the ECU, which ignores it; "?" in the other cases
+        rejected = ST('NO DATA') if len_hex(cmd) else self.ELM_R_UNKNOWN
 
         # Increment 'commands' counter
         if 'commands' not in self.counters:
@@ -2068,14 +2074,9 @@ class Elm:
         if self.delay > 0:
             time.sleep(self.delay)
 
-        if len(org_cmd) > 1 and cmd[1] == 'T' and org_cmd.upper()[1] != 'T':
-            # AT or ST shall be unspaced
-            logging.error("Improper AT or ST command %s.", repr(org_cmd))
-            return header, cmd, ""
-
         if self.scenario not in self.ObdMessage:
             logging.error("Unknown scenario %s", repr(self.scenario))
-            return header, cmd, ""
+            return header, cmd, rejected
 
         #  Manage ECU task and shared namespace
         if ecu and ecu in self.task_shared_ns:  # ECU task exists with its namespace
@@ -2173,18 +2174,18 @@ class Elm:
             except ValueError as e:
                 logging.error('Improper size %s for request %s: %s',
                               repr(size), repr(org_cmd), e)
-                return header, cmd, ""
+                return header, cmd, rejected
             payload = cmd[2:]
             if not payload:
                 logging.error('Missing data for request %s', repr(org_cmd))
-                return header, cmd, ""
+                return header, cmd, rejected
             if size[0] == '0':  # Single-Frame
                 if int_size < 8:  # valid value
                     if len(payload) < int_size * 2:
                         logging.error(
                             'In request %s, data %s has an improper length '
                             'of %s bytes', repr(org_cmd), repr(payload), size)
-                        return header, cmd, ""
+                        return header, cmd, rejected
                     cmd = payload[:int_size * 2]
                     length = int_size
                     logging.debug(
@@ -2194,7 +2195,7 @@ class Elm:
                     logging.error('Invalid ISO-TP Single frame with size '
                                   'greater than 7 bytes. %s',
                                   repr(size))
-                    return header, cmd, ""
+                    return header, cmd, rejected
             elif size[0] == '1':  # E.g., 10 = first frame of an ISO-TP Multiframe Request
                 try:
                     length = int(cmd[1:4], 16)  # read ISO-TP Multiframe length
@@ -2207,7 +2208,7 @@ class Elm:
                 except ValueError as e:
                     logging.error('Improper size %s for request %s: %s',
                                   repr(cmd[2:4]), repr(org_cmd), e)
-                    return header, cmd, ""
+                    return header, cmd, rejected
                 cmd = cmd[4:]
                 frame = 0
             elif size[0] == '2':  # E.g., 21 = ISO-TP Consecutive Frame
@@ -2227,7 +2228,7 @@ class Elm:
                 except Exception as e:
                     logging.error(
                         'Improper Flow-control-Frame %s: %s', repr(org_cmd), e)
-                    return header, cmd, ""
+                    return header, cmd, rejected
                 if self.shared.flow_control_fc_flag == 0:  # Clear To Send
                     if self.shared.flow_control_block_size > 0:
                         logging.debug(
@@ -2250,17 +2251,17 @@ class Elm:
                 elif self.shared.flow_control_fc_flag == 2:  # 2 = Overflow/abort
                     logging.error('Overflow-abort received in ISO-TP '
                                   'Flow-control-Frame. %s', repr(org_cmd))
-                    return header, cmd, ""
+                    return header, cmd, rejected
                 else:
                     logging.error(
                         'Improper Flow-control-Frame FC flag %s. %s: %s',
                         self.shared.flow_control_fc_flag, repr(org_cmd))
-                    return header, cmd, ""
+                    return header, cmd, rejected
                 return header, cmd, None
             else:
                 logging.error('Invalid ISO-TP type %s for frame %s.',
                               repr(size[0]), repr(org_cmd))
-                return header, cmd, ""
+                return header, cmd, rejected
 
         # Manage ISO-TP Multiframe
         if length is not None and frame is not None:  # ISO-TP Multiframe condition
@@ -2271,14 +2272,14 @@ class Elm:
                     'Too many active tasks for ECU %s while adding '
                     'a ISO-TP Multiframe frame. Latest task was %s.',
                     ecu, self.tasks[ecu][-1].__module__)
-                return header, cmd, ""
+                return header, cmd, rejected
             if (len(self.tasks[ecu]) and
                     self.tasks[ecu][-1].__module__ == ISO_TP_MULTIFRAME_MODULE):
                 logging.error(
                     'Improper frame within ISO-TP ISO-TP Multiframe. ECU: %s, '
                     'data length: %s, frame: %s, data: %s',
                     ecu, length, frame, cmd)
-                return header, cmd, ""
+                return header, cmd, rejected
             self.tasks[ecu].append(
                 IsoTpMultiframe(
                     self, "ISO-TP-Multiframe", header, ecu, cmd, None, do_write)
@@ -2322,7 +2323,7 @@ class Elm:
 
         if frame is not None:
             logging.error("Invalid multiframe %s", repr(org_cmd))
-            return header, cmd, ""
+            return header, cmd, rejected
 
         # Process a mode 01 request including multiple PIDs (up to 6 per SAE
         # J1979), which is answered with a single (ISO-TP multi-frame) reply
@@ -2391,7 +2392,7 @@ class Elm:
                             'Too many active tasks for ECU %s. '
                             'Latest one was %s.',
                             ecu, self.tasks[ecu][-1].__module__)
-                        return header, cmd, ""
+                        return header, cmd, rejected
                     try:
                         self.tasks[ecu].append(
                             self.plugins[uc_val['TASK']].Task(
@@ -2424,7 +2425,7 @@ class Elm:
                                     'Too many subsequent chained commands '
                                     'for ECU %s. Latest task was %s.',
                                     ecu, uc_val['TASK'])
-                                return header, cmd, ""
+                                return header, cmd, rejected
                             cmd = r_cont
                             i_obd_msg = iter(self.sortedOBDMsg)
                             continue  # restart the loop from the beginning
