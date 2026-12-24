@@ -38,6 +38,7 @@ SLCAN_VERSION = "1013"  # reported firmware version
 SLCAN_SERIAL_NUMBER = "12345"  # reported serial number
 SLCAN_DEFAULT_BITRATE = "S6"  # 500 kbaud (byte 6 in the SLCAN mapping)
 SLCAN_FC_TIMEOUT = 0.5  # seconds to wait for a flow control frame
+SLCAN_FC_WAIT_TIMEOUT = 1.0  # the same, after a "wait" flow control frame
 SLCAN_MAX_DLC = 8  # bytes of a CAN frame
 SLCAN_NO_FRAME = 0x07  # bell character: invalid frame
 
@@ -84,7 +85,7 @@ class SlcanServer:
         self.request_id = None  # CAN identifier of the request being answered
         self.awaiting_fc = None  # answer waiting for a flow control frame
         self.fc_deadline = 0  # deadline of the flow control frame
-        self.flow_control = None  # flow control frame received from the tester
+        self.fc_wait = False  # True after a "wait" flow control frame
 
     def open(self):
         """Open the serial port of the emulated CAN interface."""
@@ -158,15 +159,20 @@ class SlcanServer:
             for line in lines:
                 self.handle_line(line)
             # A long answer is sent after the flow control frame of the tester
-            if self.awaiting_fc is not None and (
-                    self.is_flow_control_expected() or
+            # (ref. process_flow_control) or, if missing, after a timeout
+            if (self.awaiting_fc is not None and
                     time.time() > self.fc_deadline):
-                if self.flow_control is None:
+                if self.fc_wait:
+                    logging.debug(
+                        'SLCAN: no flow control frame received for %s after '
+                        'the wait request; answer discarded',
+                        self.awaiting_fc)
+                    self.tx_queue = []
+                else:
                     logging.debug(
                         'SLCAN: no flow control frame received for %s; '
                         'sending the answer anyway', self.awaiting_fc)
                 self.awaiting_fc = None
-                self.flow_control = None
                 self.send_pending_frames()
         self.close()
         return True
@@ -241,7 +247,7 @@ class SlcanServer:
             return
         if data[0] & 0xF0 == ISO_TP_FLOW_CONTROL:  # 0x30: flow control frame
             logging.debug('SLCAN received flow control from %s', can_id)
-            self.flow_control = can_id
+            self.process_flow_control(can_id, data)
             return
         if data[0] & 0xF0 == ISO_TP_CONSECUTIVE_FRAME:  # 0x2N: consecutive
             if self.rx_id is None or can_id != self.rx_id:
@@ -301,6 +307,7 @@ class SlcanServer:
             logging.debug('SLCAN no answer for request %s', repr(cmd))
             return
         self.tx_queue = []
+        self.awaiting_fc = None
         for header, size, data in FRAME_RE.findall(response):
             header = re.sub(r'\s+', '', header).upper()
             data = re.sub(r'[^0-9A-Fa-f]', '', data)
@@ -349,38 +356,79 @@ class SlcanServer:
                 continue
         return frames
 
-    def send_pending_frames(self):
+    def process_flow_control(self, can_id, data):
+        """
+        Process a flow control frame. It is ignored when no answer is waiting
+        for it.
+
+        :param can_id: CAN identifier of the received frame
+        :param data: list of received bytes (status, block size, STmin)
+        """
+        if (self.awaiting_fc is None or
+                not self.is_flow_control_expected(can_id)):
+            return
+        status = data[0] & 0x0F
+        if status == 1:  # wait for another flow control frame
+            self.fc_wait = True
+            self.fc_deadline = time.time() + SLCAN_FC_WAIT_TIMEOUT
+            return
+        self.awaiting_fc = None
+        if status != 0:  # overflow/abort
+            logging.debug('SLCAN: answer aborted by %s', can_id)
+            self.tx_queue = []
+            return
+        block_size = data[1] if len(data) > 1 else 0
+        st_min = data[2] if len(data) > 2 else 0
+        if 0xF1 <= st_min <= 0xF9:
+            separation_time = (st_min - 0xF0) / 10000  # 100 to 900 us
+        else:  # milliseconds; 0x7F also replaces the reserved values
+            separation_time = min(st_min, 0x7F) / 1000
+        self.send_pending_frames(block_size, separation_time)
+
+    def send_pending_frames(self, block_size=0, separation_time=0):
         """
         Send the CAN frames of the pending answer. When the answer includes
         multiple frames, the consecutive frames are sent after the reception
         of the flow control frame of the tester.
+
+        :param block_size: consecutive frames to send before waiting for
+            another flow control frame (0 = all)
+        :param separation_time: seconds between two consecutive frames
         """
+        sent = 0
         while self.tx_queue:
             header, frame = self.tx_queue.pop(0)
+            is_consecutive = frame[0] & 0xF0 == ISO_TP_CONSECUTIVE_FRAME
+            if is_consecutive and sent and separation_time:
+                time.sleep(separation_time)
             self.send_frame(header, frame)
-            if frame[0] & 0xF0 == ISO_TP_FIRST_FRAME and self.tx_queue:
+            sent += is_consecutive
+            block_completed = (
+                is_consecutive and sent == block_size and self.tx_queue and
+                self.tx_queue[0][1][0] & 0xF0 == ISO_TP_CONSECUTIVE_FRAME)
+            if block_completed or (
+                    frame[0] & 0xF0 == ISO_TP_FIRST_FRAME and self.tx_queue):
                 # Long answer: wait for the flow control frame of the tester
                 self.awaiting_fc = header
-                self.flow_control = None  # ignore frames received before
+                self.fc_wait = False
                 self.fc_deadline = time.time() + SLCAN_FC_TIMEOUT
                 return
 
-    def is_flow_control_expected(self):
+    def is_flow_control_expected(self, can_id):
         """
         Check whether the received flow control frame is for the pending
         answer. The tester sends it to the physical address of the ECU, also
         when the request was functional (7DF or 18DB33F1).
 
-        :return: True if the consecutive frames can be sent
+        :param can_id: CAN identifier of the flow control frame
+        :return: True if it comes from the tester of the pending answer
         """
-        if self.flow_control is None:
-            return False
-        if self.flow_control == self.request_id:
+        if can_id == self.request_id:
             return True
         ecu = self.awaiting_fc
         if len(ecu) == 8:  # 18DAF110 is answered with 18DA10F1
-            return self.flow_control == ecu[:4] + ecu[6:] + ecu[4:6]
-        return self.flow_control == '%03X' % (int(ecu, 16) - 8)  # 7E8: 7E0
+            return can_id == ecu[:4] + ecu[6:] + ecu[4:6]
+        return can_id == '%03X' % (int(ecu, 16) - 8)  # 7E8: 7E0
 
     def send_frame(self, can_id, data):
         """
