@@ -1897,13 +1897,22 @@ class Elm:
                     # shown when headers are on (the ISO-TP length byte is part
                     # of the frame representation) and can also be enabled with
                     # headers off by using ATD1 (ref. AT_DLC)
+                    data_text = (data.text or "") if sp else unspaced_data
                     if use_headers:
                         answ += (i.text or "") + sp
                     if (use_headers or
+                            not self.counters.get("cmd_caf", True) or
                             ("cmd_dlc" in self.counters and
                              self.counters["cmd_dlc"])):
                         answ += (size.text or "") + sp
-                    answ += (((data.text or "") if sp else unspaced_data) +
+                    elif int_size & 0xF0 == 0x10:  # first frame: show the
+                        # length in a separate line and number the frames
+                        answ += "%01X%s" % (int_size & 0x0F,
+                                            unspaced_data[:2]) + nl + "0: "
+                        data_text = data_text.strip()[2:].strip()
+                    elif int_size & 0xF0 == 0x20:  # consecutive frame
+                        answ += "%01X: " % (int_size & 0x0F)
+                    answ += (data_text +
                              sp + (nl if data.tag.lower() == 'data' else ""))
                 else:
                     logging.debug(
