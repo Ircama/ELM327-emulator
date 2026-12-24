@@ -1226,7 +1226,7 @@ class Elm:
                     self.sock_addr = None
                     self.reset(0)
                     return None
-            except ConnectionResetError:
+            except (ConnectionResetError, ConnectionAbortedError):
                 logging.warning(
                     "Session terminated by the client.")
                 self.sock_conn = None
@@ -1244,7 +1244,16 @@ class Elm:
             if 'cmd_echo' not in self.counters or (
                     'cmd_echo' in self.counters and
                     self.counters['cmd_echo']):
-                self.sock_conn.sendall(c)
+                try:
+                    self.sock_conn.sendall(c)
+                except OSError as e:
+                    # Drop the session and keep the emulator alive,
+                    # consistently with write_to_device().
+                    logging.warning("Session terminated by the client: %s", e)
+                    self.sock_conn = None
+                    self.sock_addr = None
+                    self.reset(0)
+                    return None
             return c
 
         # Process native Bluetooth SPP server port
