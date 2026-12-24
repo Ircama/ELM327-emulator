@@ -574,6 +574,7 @@ class Elm:
         self.sock_conn = None
         self.sock_addr = None
         self.thread = None
+        self.terminate_lock = threading.Lock()
         self.plugins = {}
         self.request_timer = {}
         self.choice_mode = self.Choice.SEQUENTIAL
@@ -599,7 +600,28 @@ class Elm:
         """
         Termination procedure.
         """
+        if not self.terminate_lock.acquire(blocking=False):
+            return True  # already running in another thread
+        try:
+            return self._terminate()
+        finally:
+            self.terminate_lock.release()
+
+    def _terminate(self):
+        """
+        Internally used by terminate(). Close all the resources and restore
+        the initial state, so that the emulator can be started again.
+        """
+
+        def close(name, *methods):
+            for method in methods:
+                try:
+                    method()
+                except Exception as e:
+                    logging.debug("Error while closing the %s: %s", name, e)
+
         logging.debug("Start termination procedure.")
+        thread = self.thread
         if (self.thread and
                 self.threadState != self.THREAD.STOPPED and
                 self.threadState != self.THREAD.TERMINATED):
@@ -610,31 +632,56 @@ class Elm:
                 logging.debug("Cannot join current thread.")
             self.thread = None
         self.threadState = self.THREAD.TERMINATED
-        try:
-            if self.slave_fd:
-                os.close(self.slave_fd)
-            if self.master_fd:  # pty or device
-                thread = threading.Thread(
-                    target=os.close, args=(self.master_fd,))
-                thread.start()
-                thread.join(1)
-                if thread.is_alive():
-                    logging.critical(
-                        'Cannot close file descriptor. '
-                        'Forcing program termination.')
-                    os._exit(5)
-            if self.serial_fd:  # serial COM - pySerial
-                self.reset_input_buffer()
-                self.reset_output_buffer()
-                self.serial_fd.close()
-            if self.bt_fd:  # native Bluetooth SPP server
-                self.bt_fd.close()
-            if self.sock_inet:
-                self.sock_inet.shutdown(socket.SHUT_RDWR)
-                self.sock_inet.close()
-        except:
-            logging.debug("Cannot close file descriptors.")
+        if self.slave_fd:
+            close("pty", lambda: os.close(self.slave_fd))
+        if self.master_fd:  # pty or device
+            close_thread = threading.Thread(
+                target=close,
+                args=("device", lambda: os.close(self.master_fd)))
+            close_thread.start()
+            close_thread.join(1)
+            if close_thread.is_alive():
+                logging.critical(
+                    'Cannot close file descriptor. '
+                    'Forcing program termination.')
+                os._exit(5)
+        if self.serial_fd:  # serial COM - pySerial
+            close("serial port",
+                  lambda: self.serial_fd.cancel_read(),  # unblock the thread
+                  lambda: self.serial_fd.reset_input_buffer(),
+                  lambda: self.serial_fd.reset_output_buffer(),
+                  lambda: self.serial_fd.close())
+        if self.bt_fd:  # native Bluetooth SPP server
+            close("Bluetooth port", self.bt_fd.close)
+        if self.fw_serial_fd:
+            close("forward serial port", self.fw_serial_fd.close)
+        for name, sock in (("TCP/IP client", self.sock_conn),
+                           ("TCP/IP server", self.sock_inet),
+                           ("forward socket", self.fw_sock_inet)):
+            if sock:
+                close(name, lambda: sock.shutdown(socket.SHUT_RDWR),
+                      sock.close)
+
+        # The thread might have been blocked by one of the closed resources.
+        # They are reset only after its end, otherwise it might reopen them.
+        if thread and thread is not threading.current_thread():
+            thread.join(1)
+            if thread.is_alive():
+                logging.debug("The thread is still running.")
+        self.slave_fd = None
+        self.master_fd = None
+        self.slave_name = None
+        self.serial_fd = None
+        self.bt_fd = None
+        self.fw_serial_fd = None
+        self.sock_conn = None
+        self.sock_addr = None
+        self.sock_inet = None
+        self.fw_sock_inet = None
         self.set_defaults()
+        self.reset(0)
+        if self.scenario in self.ObdMessage:
+            self.set_sorted_obd_msg()
         logging.debug("Terminated.")
         return True
 
@@ -1013,7 +1060,8 @@ class Elm:
                     "Waiting for connection at %s", self.get_port_name())
                 (self.sock_conn, self.sock_addr) = self.sock_inet.accept()
             except OSError as msg:
-                if msg.errno == errno.EINVAL:  # [Errno 22] invalid argument
+                if (msg.errno == errno.EINVAL or  # [Errno 22] invalid argument
+                        self.threadState == self.THREAD.TERMINATED):
                     return False
                 logging.error("Failed accepting connection: %s", msg)
                 return False
@@ -1241,8 +1289,9 @@ class Elm:
                     "UTF8 decode error: %s", msg)
                 return None
             except Exception as msg:
-                logging.error(
-                    "Error while reading from network: %s", msg)
+                if self.threadState != self.THREAD.TERMINATED:
+                    logging.error(
+                        "Error while reading from network: %s", msg)
                 return None
             if 'cmd_echo' not in self.counters or (
                     'cmd_echo' in self.counters and
