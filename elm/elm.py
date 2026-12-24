@@ -1778,9 +1778,7 @@ class Elm:
                         'Invalid <%s> tag: %s.', i.tag.lower(), repr(resp))
                     break
                 try:
-                    request_data = (''.join('{:02x}'.format(x)
-                                            for x in bytearray.fromhex(
-                        request_data[:4])).upper())
+                    request_sid = bytearray.fromhex(request_data[:4])[0]
                 except ValueError as e:
                     logging.error('Invalid request %s related to response %s '
                                   'including <%s> tag: %s',
@@ -1788,11 +1786,10 @@ class Elm:
                                   i.tag.lower(), e)
                     return ""
                 if i.tag.lower() == 'pos_answer':
-                    data = ("%02X" % (bytearray.fromhex(request_data[:2])[0]
-                                      | 0x40) +
+                    data = ("%02X" % (request_sid | 0x40) +
                             uds_pos_answ + (i.text or ""))
                 else:  # Generate a negative response UDS SID
-                    data = "7F" + sp + request_data[:2] + (i.text or "")
+                    data = "7F" + sp + "%02X" % request_sid + (i.text or "")
                 answ += self.uds_answer(data=data,
                                         request_header=request_header,
                                         use_headers=use_headers,

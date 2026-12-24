@@ -604,11 +604,13 @@ class Interpreter(Cmd):
             print ("Invalid format.")
             return
         self.emulator.threadState = self.emulator.THREAD.ACTIVE
-        if self.emulator.get_pty():
-            print(
-                "Backend emulator resumed. Running on %s"
-                % self.emulator.get_pty()
-            )
+        if (self.emulator.net_port or self.emulator.slcan_port or
+                self.emulator.kline_port):  # get_pty() would open a new pty
+            device = self.emulator.get_port_name()
+        else:
+            device = self.emulator.get_pty()
+        if device:
+            print("Backend emulator resumed. Running on %s" % device)
         else:
             print("Missing connection to serial port.")
 
@@ -725,6 +727,13 @@ class Interpreter(Cmd):
                 weights = [float(i) for i in arg_list[1:]]
             except:
                 print("Invalid format for weights.")
+                return
+            if arg_list[0].upper() == self.emulator.Choice.SEQUENTIAL.name:
+                if not weights[0] > 0:
+                    print("The sequential weight must be greater than 0.")
+                    return
+            elif not (min(weights) >= 0 and sum(weights) > 0):
+                print("The random weights cannot be negative or all 0.")
                 return
         if len(arg_list):
             if arg_list[0].upper() == self.emulator.Choice.SEQUENTIAL.name:
@@ -902,7 +911,7 @@ class Interpreter(Cmd):
         if self.color_active:
             sys.stdout.write("\033[36m")  # Cyan color
             sys.stdout.flush()
-            line = re.sub(r"^(.*[^\\])#.*$", r"\1", line)  # strip the '#' comment if not escaped
+        line = re.sub(r"^(.*[^\\])#.*$", r"\1", line)  # strip the '#' comment if not escaped
         return Cmd.precmd(self, line)
 
     def postcmd(self, stop, line):
