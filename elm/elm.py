@@ -1384,8 +1384,12 @@ class Elm:
 
         # Process inet
         if self.sock_inet:
-            if not self.accept_connection():
-                self.terminate()
+            if self.sock_conn is None:
+                # The client dropped the session while the answer was being
+                # written (ref. below): do not accept a new connection here,
+                # otherwise the rest of the answer would be sent to the next
+                # client. The data is discarded.
+                logging.debug("No client connected: output discarded.")
                 return
             try:
                 if self.interbyte_out_delay:
