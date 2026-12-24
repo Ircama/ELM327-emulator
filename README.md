@@ -1324,7 +1324,7 @@ python3 -m elm -s car -K COM15          # Windows (one port of a virtual pair, e
 The emulation includes the K-Line features used to establish the communication:
 
 - every byte sent by the application is **echoed back**, as a real K-Line interface does (the K-Line is a single, half-duplex wire);
-- the 5 baud wake-up address (which appears as a `0x00`/`0x33` byte on the serial port) is answered with the synchronization bytes `55 08 08`;
+- the 5 baud wake-up address (which appears as a `0x00`/`0x33` byte on the serial port) is answered with the synchronization bytes `55 08 08`, and the second key byte inverted by the application (`F7`) is answered with the inverted address (`CC`);
 - the *Start Communication* service (`0x81`) is answered with `83 F1 33 C1 8F E9 E0` (positive answer `0xC1` and key bytes);
 - the ISO 14230 messages (format byte with the length, target, source, data and checksum) are validated and used as OBD-II requests, and the answer is sent back with the addresses swapped (target = tester, source = ECU) and the related checksum;
 - the long answers of the OBD services `03`, `07`, `0A` and `09` are split into several messages with at most seven data bytes, as defined by SAE J1979.
