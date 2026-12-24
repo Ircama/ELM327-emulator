@@ -143,26 +143,28 @@ class Edit:
             logging.error(
                 'Wrong response format for "%s"; %s', r_response, e)
             return False
-        for i in root:
-            if i.tag.lower() in ['data', 'string', 'writeln', 'neg_answer',
-                                 'pos_answer', 'answer']:
-                try:
-                    org_ba = bytearray.fromhex(i.text)
-                    replace_ba = bytearray.fromhex(replace_bytes)
-                except Exception as e:
-                    logging.error('Wrong hex format for %s / %s: %s',
-                                  i.text, replace_bytes, e)
-                    return False
-                for j in replace_ba:
-                    try:
-                        org_ba[position] = j
-                    except Exception as e:
-                        logging.error(
-                            'Replaced string is too long. %s / %s: %s',
-                            i.text, replace_bytes, e)
-                        return False
-                    position += 1
-                i.text = ' '.join('{:02x}'.format(x) for x in org_ba).upper()
+        # Join the data of all the frames, edit it and split it again
+        elements = [i for i in root if i.tag.lower() in [
+            'data', 'string', 'writeln', 'neg_answer', 'pos_answer', 'answer']]
+        try:
+            org_ba = [bytearray.fromhex(i.text) for i in elements]
+            replace_ba = bytearray.fromhex(replace_bytes)
+        except Exception as e:
+            logging.error('Wrong hex format for %s / %s: %s',
+                          r_response, replace_bytes, e)
+            return False
+        data = bytearray().join(org_ba)
+        for j in replace_ba:
+            try:
+                data[position] = j
+            except Exception as e:
+                logging.error('Replaced string is too long. %s / %s: %s',
+                              r_response, replace_bytes, e)
+                return False
+            position += 1
+        for i, ba in zip(elements, org_ba):
+            i.text = ' '.join('{:02x}'.format(x) for x in data[:len(ba)]).upper()
+            del data[:len(ba)]
         self.emulator.answer[pid_to_edit] = tostring(root).decode()[5:-6]
         return True
 
