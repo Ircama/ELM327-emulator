@@ -191,6 +191,7 @@ def supported_pids_bitmap(emulator, service='09', first_pid=0x01,
 ELM_R_OK = ST("OK")
 ELM_R_UNKNOWN = ST("?")
 ELM_FOOTER = r'[0123456]?$'
+ELM_FRAME_FOOTER = r'(00)?' + ELM_FOOTER  # mode 02: optional frame number
 ELM_DATA_FOOTER = r'([0-9A-Z][0-9A-Z])+$'
 
 # PID Dictionary
@@ -1961,132 +1962,132 @@ ObdMessage = {
     # ------------------------------------------------------------
     # MODE 02 - freeze frame (or instantaneous) data of a fault
         'DTC_STATUS': {
-            'Request': '^0201' + ELM_FOOTER,
+            'Request': '^0201' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Status since DTCs cleared',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'INJ_MF_2': {
-            'Request': '^020200' + ELM_FOOTER,
+            'Request': '^0202' + ELM_FRAME_FOOTER,
             'Descr': 'Injector Malfunction 2',
             'Header': ECU_ADDR_E,
             'Response': HD(ECU_R_ADDR_E) + SZ('05') + DT('42 02 00 00 00')
         },
         'DTC_FUEL_STATUS': {
-            'Request': '^0203' + ELM_FOOTER,
+            'Request': '^0203' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Fuel System Status',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_ENGINE_LOAD': {
-            'Request': '^0204' + ELM_FOOTER,
+            'Request': '^0204' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Calculated Engine Load',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_COOLANT_TEMP': {
-            'Request': '^0205' + ELM_FOOTER,
+            'Request': '^0205' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Engine Coolant Temperature',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_SHORT_FUEL_TRIM_1': {
-            'Request': '^0206' + ELM_FOOTER,
+            'Request': '^0206' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Short Term Fuel Trim - Bank 1',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_LONG_FUEL_TRIM_1': {
-            'Request': '^0207' + ELM_FOOTER,
+            'Request': '^0207' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Long Term Fuel Trim - Bank 1',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_INTAKE_PRESSURE': {
-            'Request': '^020B' + ELM_FOOTER,
+            'Request': '^020B' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Intake Manifold Pressure',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_RPM': {
-            'Request': '^020C' + ELM_FOOTER,
+            'Request': '^020C' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Engine RPM',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_SPEED': {
-            'Request': '^020D' + ELM_FOOTER,
+            'Request': '^020D' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Vehicle Speed',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_TIMING_ADVANCE': {
-            'Request': '^020E' + ELM_FOOTER,
+            'Request': '^020E' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Timing Advance',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_INTAKE_TEMP': {
-            'Request': '^020F' + ELM_FOOTER,
+            'Request': '^020F' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Intake Air Temp',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_MAF': {
-            'Request': '^0210' + ELM_FOOTER,
+            'Request': '^0210' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Air Flow Rate (MAF)',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_THROTTLE_POS': {
-            'Request': '^0211' + ELM_FOOTER,
+            'Request': '^0211' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Throttle Position',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_O2_SENSORS': {
-            'Request': '^0213' + ELM_FOOTER,
+            'Request': '^0213' + ELM_FRAME_FOOTER,
             'Descr': 'DTC O2 Sensors Present',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_O2_B1S2': {
-            'Request': '^0215' + ELM_FOOTER,
+            'Request': '^0215' + ELM_FRAME_FOOTER,
             'Descr': 'DTC O2: Bank 1 - Sensor 2 Voltage',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_OBD_COMPLIANCE': {
-            'Request': '^021C' + ELM_FOOTER,
+            'Request': '^021C' + ELM_FRAME_FOOTER,
             'Descr': 'DTC OBD Standards Compliance',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_RUN_TIME': {
-            'Request': '^021F' + ELM_FOOTER,
+            'Request': '^021F' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Engine Run Time',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_PIDS_B': {
-            'Request': '^0220' + ELM_FOOTER,
+            'Request': '^0220' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Supported PIDs [21-40]',
             'Header': ECU_ADDR_E,
             'Response': [
@@ -2096,35 +2097,35 @@ ObdMessage = {
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_DISTANCE_W_MIL': {
-            'Request': '^0221' + ELM_FOOTER,
+            'Request': '^0221' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Distance Traveled with MIL on',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_O2_S1_WR_VOLTAGE': {
-            'Request': '^0224' + ELM_FOOTER,
+            'Request': '^0224' + ELM_FRAME_FOOTER,
             'Descr': 'DTC 02 Sensor 1 WR Lambda Voltage',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_COMMANDED_EGR': {
-            'Request': '^022C' + ELM_FOOTER,
+            'Request': '^022C' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Commanded EGR',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_EVAPORATIVE_PURGE': {
-            'Request': '^022E' + ELM_FOOTER,
+            'Request': '^022E' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Commanded Evaporative Purge',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_WARMUPS_SINCE_DTC_CLEAR': {
-            'Request': '^0230' + ELM_FOOTER,
+            'Request': '^0230' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Number of warm-ups since codes cleared',
             'Header': ECU_ADDR_E,
             'Response': [
@@ -2134,105 +2135,105 @@ ObdMessage = {
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_DISTANCE_SINCE_DTC_CLEAR': {
-            'Request': '^0231' + ELM_FOOTER,
+            'Request': '^0231' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Distance traveled since codes cleared',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_BAROMETRIC_PRESSURE': {
-            'Request': '^0233' + ELM_FOOTER,
+            'Request': '^0233' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Barometric Pressure',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_O2_S1_WR_CURRENT': {
-            'Request': '^0234' + ELM_FOOTER,
+            'Request': '^0234' + ELM_FRAME_FOOTER,
             'Descr': 'DTC 02 Sensor 1 WR Lambda Current',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_CATALYST_TEMP_B1S1': {
-            'Request': '^023C' + ELM_FOOTER,
+            'Request': '^023C' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Catalyst Temperature: Bank 1 - Sensor 1',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_CATALYST_TEMP_B1S2': {
-            'Request': '^023E' + ELM_FOOTER,
+            'Request': '^023E' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Catalyst Temperature: Bank 1 - Sensor 2',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_PIDS_C': {
-            'Request': '^0240' + ELM_FOOTER,
+            'Request': '^0240' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Supported PIDs [41-60]',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_CONTROL_MODULE_VOLTAGE': {
-            'Request': '^0242' + ELM_FOOTER,
+            'Request': '^0242' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Control module voltage',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_ABSOLUTE_LOAD': {
-            'Request': '^0243' + ELM_FOOTER,
+            'Request': '^0243' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Absolute load value',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_COMMANDED_EQUIV_RATIO': {
-            'Request': '^0244' + ELM_FOOTER,
+            'Request': '^0244' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Commanded equivalence ratio',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_RELATIVE_THROTTLE_POS': {
-            'Request': '^0245' + ELM_FOOTER,
+            'Request': '^0245' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Relative throttle position',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_THROTTLE_POS_B': {
-            'Request': '^0247' + ELM_FOOTER,
+            'Request': '^0247' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Absolute throttle position B',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_THROTTLE_ACTUATOR': {
-            'Request': '^024C' + ELM_FOOTER,
+            'Request': '^024C' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Commanded throttle actuator',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_RUN_TIME_MIL': {
-            'Request': '^024D' + ELM_FOOTER,
+            'Request': '^024D' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Time run with MIL on',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_TIME_SINCE_DTC_CLEARED': {
-            'Request': '^024E' + ELM_FOOTER,
+            'Request': '^024E' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Time since trouble codes cleared',
             'Header': ECU_ADDR_E,
             'Response': NA('12')
             # invalid data returned by diagnostic request (mode 02)
         },
         'DTC_FUEL_TYPE': {
-            'Request': '^0251' + ELM_FOOTER,
+            'Request': '^0251' + ELM_FRAME_FOOTER,
             'Descr': 'DTC Fuel Type',
             'Header': ECU_ADDR_E,
             'Response': [
