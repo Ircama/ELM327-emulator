@@ -158,6 +158,7 @@ class KLineServer:
         while (self.emulator.threadState != self.emulator.THREAD.STOPPED and
                 self.emulator.threadState != self.emulator.THREAD.TERMINATED):
             if self.emulator.threadState == self.emulator.THREAD.PAUSED:
+                time.sleep(0.1)
                 continue
             try:
                 waiting = self.fd.in_waiting or 1
