@@ -527,7 +527,7 @@ ObdMessage = {
             'Request': '^ATWS$',
             'Descr': 'AT WARM START',
             'Log': '"Warm start and sleep 0.1 seconds"',
-            #'Exec': 'self.reset(0.1)',
+            'Exec': 'self.reset(0.1)',
             'ResponseHeader': \
                 lambda self, cmd, pid, uc_val: \
                     ST(self.header_version + self.counters['cmd_version'])
