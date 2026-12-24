@@ -1581,8 +1581,9 @@ class Elm:
         elif len(request_header) == 3:  # ISO-TP 11 bit CAN identifier
             if use_headers:
                 if length > 7:  # produce a multframe output
-                    answer = (answer_header +
-                              sp + "10" + sp + "%02X" % length + sp)
+                    answer = (answer_header + sp +
+                              "%02X" % (0x10 | ((length >> 8) & 0x0F)) + sp +
+                              "%02X" % (length & 0xFF) + sp)
                     bytes_to_add = 6
                     answer += data[:(3 if sp else 2) * bytes_to_add] + nl
                     remaining_length = length - bytes_to_add
@@ -1608,7 +1609,8 @@ class Elm:
                     if ('cmd_caf' in self.counters and
                             not self.counters[
                                 'cmd_caf']):  # PCI byte in requests
-                        answer = "10" + sp + "%02X" % length + sp
+                        answer = ("%02X" % (0x10 | ((length >> 8) & 0x0F)) +
+                                  sp + "%02X" % (length & 0xFF) + sp)
                         pci = True
                     else:
                         pci = False
