@@ -80,6 +80,7 @@ class SlcanServer:
         self.rx_data = []  # ISO-TP receive buffer
         self.rx_id = None  # CAN identifier of the assembled message
         self.rx_length = None  # ISO-TP expected length
+        self.rx_sequence = 1  # sequence number of the next consecutive frame
         self.tx_queue = []  # pending CAN frames of the answer
         self.request_id = None  # CAN identifier of the request being answered
         self.awaiting_fc = None  # answer waiting for a flow control frame
@@ -248,6 +249,14 @@ class SlcanServer:
                 logging.warning('Unexpected ISO-TP consecutive frame from %s',
                                 can_id)
                 return
+            if data[0] & 0x0F != self.rx_sequence:
+                logging.warning(
+                    'Wrong ISO-TP sequence number from %s (expected %X, got '
+                    '%X); request discarded',
+                    can_id, self.rx_sequence, data[0] & 0x0F)
+                self.reset_rx()
+                return
+            self.rx_sequence = (self.rx_sequence + 1) & 0x0F
             self.rx_data += data[1:]
             if self.rx_length is not None and len(self.rx_data) >= self.rx_length:
                 self.answer(self.rx_id, self.rx_data[:self.rx_length])
@@ -257,6 +266,7 @@ class SlcanServer:
             self.rx_id = can_id
             self.rx_length = ((data[0] & 0x0F) << 8) + data[1]
             self.rx_data = data[2:]
+            self.rx_sequence = 1
             if len(self.rx_data) >= self.rx_length:
                 self.answer(self.rx_id, self.rx_data[:self.rx_length])
                 self.reset_rx()
