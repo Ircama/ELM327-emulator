@@ -43,7 +43,10 @@ KLINE_SYNC_RESPONSE = bytes([0x55, 0x08, 0x08])  # sync + KB1 + KB2
 KLINE_IDLE_TIMEOUT = 0.02  # seconds of silence ending an ISO 9141-2 message
 KLINE_TARGET_ANY = 0x33  # default ECU address (e.g. VAG functional address)
 KLINE_TESTER = 0xF1  # default tester address
-KLINE_RESPONSE_TIMEOUT = 1.0  # seconds: max wait for a complete request
+# Seconds of silence after which an incomplete ISO 14230 message is discarded.
+# The tester leaves at most 20 ms between two bytes (P4) and at least 55 ms
+# before a new request (P3).
+KLINE_INTERBYTE_TIMEOUT = 0.05
 
 # <header>7E8</header><size>06</size><data>41 00 BE 3F A8 13</data>
 FRAME_RE = re.compile(
@@ -126,6 +129,13 @@ class KLineServer:
             except Exception as e:
                 logging.debug('K-Line read error: %s', e)
                 break
+            if (self.rx and self.rx_length is not None and
+                    time.time() - self.last_byte_time >
+                    KLINE_INTERBYTE_TIMEOUT):
+                logging.debug('K-Line incomplete message discarded: %s',
+                              bytes(self.rx).hex().upper())
+                self.rx = []
+                self.rx_length = None
             if not data:
                 # Silence: an ISO 9141-2 message (which has no length byte) is
                 # terminated by the inter-message idle time
