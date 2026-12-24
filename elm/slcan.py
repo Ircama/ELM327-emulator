@@ -297,6 +297,18 @@ class SlcanServer:
             logging.error('Error while processing request %s: %s',
                           repr(cmd), e, exc_info=True)
             return
+        self.send_answer(response, cmd)
+        if self.emulator.is_response_pending(response):
+            for response in self.emulator.pending_answers(cmd):
+                self.send_answer(response, cmd)
+
+    def send_answer(self, response, cmd):
+        """
+        Send the CAN frames of an answer.
+
+        :param response: response string returned by handle_request()
+        :param cmd: request (hex string)
+        """
         if not response:
             logging.debug('SLCAN no answer for request %s', repr(cmd))
             return
