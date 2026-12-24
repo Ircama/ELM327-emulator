@@ -256,14 +256,6 @@ ObdMessage = {
                    'self.counters["cmd_cfc"]',
             'Response': ELM_R_OK
         },
-        'AT_FCSM': {
-            'Request': '^ATFCSM[01]$',
-            'Descr': 'AT Fow Control Set Mode',
-            'Exec': 'self.counters["cmd_fcsm"] = (cmd[6] == "1")',
-            'Log': '"Set Flow Control mode : %s", '
-                   'self.counters["cmd_fcsm"]',
-            'Response': ELM_R_OK
-        },
         'AT_RESPONSES': {
             'Request': '^ATR[01]$',
             'Descr': 'AT Turn responses on or off',
