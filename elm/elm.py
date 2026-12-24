@@ -72,6 +72,7 @@ uds_sid_pos_answer = {
     "01": 1,  # Show current data
     "02": 1,  # Show freeze frame data
     "05": 1,  # Test results, oxygen sensor monitoring
+    "06": 1,  # Test results, on-board monitoring
     "09": 1,  # Request vehicle information
     "10": 1,  # Diagnostic Session Control (DSC)
     "11": 1,  # ECU Reset (ER)
