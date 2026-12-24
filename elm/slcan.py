@@ -119,14 +119,14 @@ class SlcanServer:
         """
         Read the serial port and return the received lines (CR terminated).
 
-        :return: list of received lines
+        :return: list of received lines. None in case of error.
         """
         try:
             waiting = self.fd.in_waiting or 1
             chunk = self.fd.read(waiting)
         except Exception as e:
             logging.debug('SLCAN read error: %s', e)
-            return []
+            return None
         lines = []
         for char in chunk.decode(errors='ignore'):
             if char == '\r':
@@ -151,7 +151,10 @@ class SlcanServer:
                 self.emulator.threadState != self.emulator.THREAD.TERMINATED):
             if self.emulator.threadState == self.emulator.THREAD.PAUSED:
                 continue
-            for line in self.read():
+            lines = self.read()
+            if lines is None:
+                break
+            for line in lines:
                 self.handle_line(line)
             # A long answer is sent after the flow control frame of the tester
             if self.awaiting_fc is not None and (
