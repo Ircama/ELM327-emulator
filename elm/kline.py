@@ -40,6 +40,8 @@ import serial
 KLINE_BAUDRATE = 10400  # standard K-Line baud rate (ISO 9141-2 / ISO 14230)
 KLINE_INIT_BYTES = (0x00, 0x33)  # 5 baud wake-up address (0x33)
 KLINE_SYNC_RESPONSE = bytes([0x55, 0x08, 0x08])  # sync + KB1 + KB2
+KLINE_ISO_9141_REQUEST = bytes([0x68, 0x6A])  # ISO 9141-2 request header
+KLINE_ISO_9141_ANSWER = bytes([0x48, 0x6B, 0x10])  # 10: engine ECU address
 KLINE_IDLE_TIMEOUT = 0.02  # seconds of silence ending an ISO 9141-2 message
 KLINE_TARGET_ANY = 0x33  # default ECU address (e.g. VAG functional address)
 KLINE_TESTER = 0xF1  # default tester address
@@ -77,6 +79,7 @@ class KLineServer:
         self.fd = None
         self.rx = []  # received bytes of the current message
         self.rx_length = None  # expected length (ISO 14230 only)
+        self.iso_9141 = False  # True if the last request is ISO 9141-2
         self.last_byte_time = 0
 
     def open(self):
@@ -182,7 +185,9 @@ class KLineServer:
         data = message[3:-1]
         if not data:
             return
-        if target not in (KLINE_TARGET_ANY, 0x11, KLINE_TESTER):
+        self.iso_9141 = message.startswith(KLINE_ISO_9141_REQUEST)
+        if (not self.iso_9141 and
+                target not in (KLINE_TARGET_ANY, 0x11, KLINE_TESTER)):
             logging.debug('K-Line message not addressed to the ECU (target '
                           '0x%02X)', target)
             return
@@ -279,13 +284,17 @@ class KLineServer:
 
     def send_message(self, target, source, data):
         """
-        Send an ISO 14230 (KWP2000) message to the K-Line.
+        Send a message to the K-Line, in the format of the request: ISO 14230
+        (KWP2000), or ISO 9141-2, which has a fixed header without the length.
 
         :param target: target address (the tester)
         :param source: source address (the ECU)
         :param data: list of data bytes
         """
-        message = bytearray([0x80 | (len(data) & 0x3F), target, source])
+        if self.iso_9141:
+            message = bytearray(KLINE_ISO_9141_ANSWER)
+        else:
+            message = bytearray([0x80 | (len(data) & 0x3F), target, source])
         message += bytes(data)
         message.append(sum(message) & 0xFF)
         logging.debug('K-Line send %s', message.hex().upper())
