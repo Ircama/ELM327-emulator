@@ -1053,9 +1053,9 @@ class Elm:
             af, socktype, proto, canonname, sa = res
             try:
                 s = socket.socket(af, socktype, proto)
-                self.sock_inet.setsockopt(
+                s.setsockopt(
                     socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                self.sock_inet.setsockopt(
+                s.setsockopt(
                     socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             except OSError as msg:
                 s = None
