@@ -58,6 +58,39 @@ FRAME_RE = re.compile(
 # applications like HUD ECU Hacker, which also reports the expected value).
 START_COMMUNICATION = 'C1 8F 8F'
 
+KLINE_MESSAGE_GAP = 0.03  # seconds between the messages of an answer (P2)
+
+
+def split_answer(payload):
+    """
+    Convert an answer from the CAN layout to the one defined by SAE J1979 for
+    ISO 9141-2 and ISO 14230, where a message has at most seven data bytes.
+
+    :param payload: payload of the CAN answer
+    :return: list of payloads, one for each K-Line message
+    """
+    sid = payload[0]
+    if sid in (0x43, 0x47, 0x4A):  # three DTCs per message, zero padded
+        dtcs = payload[1:]
+        if len(dtcs) % 2:  # the number of DTCs is only used by CAN
+            dtcs = dtcs[1:]
+        dtcs += bytes(-len(dtcs) % 6 if dtcs else 6)
+        return [payload[:1] + dtcs[i:i + 6] for i in range(0, len(dtcs), 6)]
+    if sid == 0x49 and len(payload) > 2:  # vehicle information
+        info_type = payload[1]
+        if info_type % 0x20 == 0:  # supported InfoTypes
+            if len(payload) == 6:  # CAN has no message count
+                return [payload[:2] + b'\x01' + payload[2:]]
+        elif info_type == 0x01:  # the VIN always needs five messages
+            return [payload[:2] + b'\x05']
+        elif len(payload) > 7:  # four bytes per message, which is numbered
+            data = payload[3:]
+            padding = bytes(-len(data) % 4)
+            data = padding + data if info_type == 0x02 else data + padding
+            return [payload[:2] + bytes([i // 4 + 1]) + data[i:i + 4]
+                    for i in range(0, len(data), 4)]
+    return [payload]
+
 
 class KLineServer:
     """
@@ -218,13 +251,16 @@ class KLineServer:
             payload = self.extract_payload(response, cmd)
         if not payload:
             return
-        if len(payload) > 0x3F:
-            logging.warning('K-Line answer too long (%d bytes); it is '
-                            'truncated', len(payload))
-            payload = payload[:0x3F]
-        # The response addresses the tester (target) and comes from the ECU
-        # (source), i.e. target and source of the request are swapped
-        self.send_message(tester, ecu, payload)
+        for index, data in enumerate(split_answer(payload)):
+            if len(data) > 0x3F:
+                logging.warning('K-Line answer too long (%d bytes); it is '
+                                'truncated', len(data))
+                data = data[:0x3F]
+            if index:
+                time.sleep(KLINE_MESSAGE_GAP)
+            # The response addresses the tester (target) and comes from the
+            # ECU (source), i.e. target and source of the request are swapped
+            self.send_message(tester, ecu, data)
 
     def extract_payload(self, response, cmd):
         """
@@ -266,16 +302,18 @@ class KLineServer:
             return bytearray()
         # ISO-TP: single frame (PCI = length) or first/consecutive frames
         payload = bytearray()
+        length = None
         for frame in frames:
             if not frame:
                 continue
             if frame[0] & 0xF0 == 0x10:  # first frame: 10 <length> <data>
+                length = ((frame[0] & 0x0F) << 8) + frame[1]
                 payload += bytes(frame[2:])
             elif frame[0] & 0xF0 == 0x20:  # consecutive frame: 2N <data>
                 payload += bytes(frame[1:])
             else:  # single frame: <length> <data>
                 payload += bytes(frame[1:])
-        return payload
+        return payload[:length]  # without the padding of the last frame
 
     def send_message(self, target, source, data):
         """
