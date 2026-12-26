@@ -42,6 +42,8 @@ KLINE_INIT_BYTES = (0x00, 0x33)  # 5 baud wake-up address (0x33)
 KLINE_SYNC_RESPONSE = bytes([0x55, 0x08, 0x08])  # sync + KB1 + KB2
 KLINE_ISO_9141_REQUEST = bytes([0x68, 0x6A])  # ISO 9141-2 request header
 KLINE_ISO_9141_ANSWER = bytes([0x48, 0x6B, 0x10])  # 10: engine ECU address
+KLINE_INIT_ACK = KLINE_SYNC_RESPONSE[-1] ^ 0xFF  # F7: KB2 inverted
+KLINE_INIT_READY = bytes([0x33 ^ 0xFF])  # CC: wake-up address inverted
 KLINE_IDLE_TIMEOUT = 0.02  # seconds of silence ending an ISO 9141-2 message
 KLINE_TARGET_ANY = 0x33  # default ECU address (e.g. VAG functional address)
 KLINE_TESTER = 0xF1  # default tester address
@@ -116,6 +118,7 @@ class KLineServer:
         self.rx = []  # received bytes of the current message
         self.rx_length = None  # expected length (ISO 14230 only)
         self.iso_9141 = False  # True if the last request is ISO 9141-2
+        self.initializing = False  # True after the wake-up address
         self.last_byte_time = 0
 
     def open(self):
@@ -198,6 +201,12 @@ class KLineServer:
                 # by the tester (ref. ISO 9141-2 / ISO 14230 initialization)
                 logging.debug('K-Line wake-up (0x%02X) received', byte)
                 self.write(KLINE_SYNC_RESPONSE)
+                self.initializing = True
+                return
+            initializing, self.initializing = self.initializing, False
+            if initializing and byte == KLINE_INIT_ACK:
+                logging.debug('K-Line initialization completed')
+                self.write(KLINE_INIT_READY)
                 return
             self.rx = [byte]
             if byte & 0x80:  # ISO 14230: the format byte includes the length
