@@ -163,7 +163,7 @@ optional arguments:
   -T FORWARD_TIMEOUT, --forward_timeout FORWARD_TIMEOUT
                         Set forward timeout as floating number (default is 5 seconds).
 
-ELM327-emulator v4.0.0 - ELM327 OBD-II adapter emulator
+ELM327-emulator v4.0.1 - ELM327 OBD-II adapter emulator
 ```
 
 # Description
