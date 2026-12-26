@@ -250,7 +250,11 @@ class _SocketRFCOMMBackend:
 
     def recv(self, n):
         try:
-            return self._client.recv(n)
+            data = self._client.recv(n)
+            if not data:
+                logging.debug("Bluetooth client disconnected.")
+                self._drop_client()
+            return data
         except socket.timeout:
             return b""
         except OSError as e:

@@ -1315,7 +1315,12 @@ class Elm:
                 self.terminate()
                 return None
             try:
+                connected = self.bt_fd.client_connected
                 c = self.bt_fd.read(bytes)
+                if connected and not self.bt_fd.client_connected:
+                    # Same behaviour as the TCP/IP port
+                    self.reset(0)
+                    return None
             except Exception as e:
                 logging.debug(
                     'Error while reading from %s: %s',
