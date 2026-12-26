@@ -256,6 +256,7 @@ class KLineServer:
         """
         cmd = data.hex().upper()
         logging.debug('K-Line request %s', repr(cmd))
+        response = None
         if cmd.startswith('81'):  # Start Communication
             payload = bytearray.fromhex(START_COMMUNICATION.replace(' ', ''))
         else:
@@ -274,6 +275,20 @@ class KLineServer:
                 logging.debug('K-Line no answer for request %s', repr(cmd))
                 return
             payload = self.extract_payload(response, cmd)
+        self.send_payload(tester, ecu, payload)
+        if self.emulator.is_response_pending(response):
+            for response in self.emulator.pending_answers(cmd):
+                self.send_payload(
+                    tester, ecu, self.extract_payload(response, cmd))
+
+    def send_payload(self, tester, ecu, payload):
+        """
+        Send an answer, split into the related K-Line messages.
+
+        :param tester: tester address (source of the request)
+        :param ecu: ECU address (target of the request)
+        :param payload: payload of the answer (bytearray)
+        """
         if not payload:
             return
         for index, data in enumerate(split_answer(payload)):

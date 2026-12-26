@@ -48,6 +48,11 @@ SERIAL_BAUDRATE = 38400  # bps
 NETWORK_INTERFACE = "127.0.0.1"
 PLUGIN_DIR = __package__ + ".plugins"
 MAX_TASKS = 20
+# Negative answer with code 78 (requestCorrectlyReceived-ResponsePending)
+RESPONSE_PENDING_RE = r'^\s*<neg_answer>\s*78\s*</neg_answer>\s*$'
+RESPONSE_PENDING_POLL = 0.1  # seconds before checking the final answer again
+RESPONSE_PENDING_REPEAT = 2  # seconds before repeating the pending answer
+RESPONSE_PENDING_TIMEOUT = 30  # seconds to wait for the final answer
 ISO_TP_MULTIFRAME_MODULE = 'ISO-TP request pending'
 MIN_SIZE_UDS_LENGTH = 20  # Minimum size to use a UDS header with additional length byte (ISO 14230-2)
 INTERRUPT_TASK_IF_NOT_HEX = False
@@ -1032,11 +1037,21 @@ class Elm:
                 resp = self.ELM_R_UNKNOWN
             if resp is not None:
                 try:
+                    pending = self.is_response_pending(resp)
                     self.handle_response(
                         resp,
                         do_write=True,
                         request_header=request_header,
-                        request_data=request_data)
+                        request_data=request_data,
+                        prompt=not pending)
+                    if pending:
+                        for resp in self.pending_answers(request_data):
+                            self.handle_response(
+                                resp,
+                                do_write=True,
+                                request_header=request_header,
+                                request_data=request_data,
+                                prompt=not self.is_response_pending(resp))
                 except Exception as e:
                     # A response problem (typically a client that dropped
                     # the connection) must not terminate the emulator
@@ -1046,6 +1061,49 @@ class Elm:
                         repr(self.cmd), e, traceback.format_exc())
                     continue
         return True
+
+    @staticmethod
+    def is_response_pending(resp):
+        """
+        Check whether an answer is only a "response pending" (7F xx 78).
+        :param resp: XML response string returned by handle_request()
+        :return: True if the ECU will send the final answer later
+        """
+        return re.match(
+            RESPONSE_PENDING_RE, resp or '', re.IGNORECASE) is not None
+
+    def pending_answers(self, request_data):
+        """
+        Generate the answers following a "response pending", which the ECU
+        sends without a new request: other "response pending" ones, if it
+        needs more time, and then the final one. The request is internally
+        repeated until the related task returns the final answer.
+
+        :param request_data: data of the request, returned by handle_request()
+        :return: generator of XML response strings
+        """
+        start = last_sent = time.time()
+        while (time.time() - start < RESPONSE_PENDING_TIMEOUT and
+                self.threadState != self.THREAD.STOPPED and
+                self.threadState != self.THREAD.TERMINATED):
+            time.sleep(RESPONSE_PENDING_POLL)
+            # request_data has no PCI byte, also with ATCAF0
+            saved = {k: self.counters[k] for k in ('cmd_caf', 'commands')
+                     if k in self.counters}
+            self.counters['cmd_caf'] = True
+            try:
+                _, _, resp = self.handle_request(request_data, do_write=False)
+            finally:
+                del self.counters['cmd_caf']
+                self.counters.update(saved)
+            if not self.is_response_pending(resp):
+                yield resp or ST('')
+                return
+            if time.time() - last_sent >= RESPONSE_PENDING_REPEAT:
+                last_sent = time.time()
+                yield resp
+        logging.error('No final answer for request %s.', repr(request_data))
+        yield ST('')
 
     def accept_connection(self):
         """
@@ -1680,7 +1738,8 @@ class Elm:
                         resp,
                         do_write=False,
                         request_header=None,
-                        request_data=None):
+                        request_data=None,
+                        prompt=True):
         """
         Compute the response and returns data written to the device.
         :param resp: XML response string to compute
@@ -1691,6 +1750,7 @@ class Elm:
                 (used to compute the response header)
         :param request_data: data of the request
                 (used to compute the positive and negative response data)
+        :param prompt: False if other answers will follow
         :return: computed response, or empty (no output) or None (error).
         """
 
@@ -1935,7 +1995,9 @@ class Elm:
             logging.debug(
                 'Null response received after processing "%s".', resp)
             return None
-        if ('cmd_linefeeds' in self.counters and
+        if not prompt:
+            pass
+        elif ('cmd_linefeeds' in self.counters and
                 self.counters['cmd_linefeeds'] > 2):
             answ += ">"
         else:
