@@ -1286,6 +1286,8 @@ The implementation selects the platform backend automatically (the same techniqu
 
 Notes:
 
+- On Linux the SDP record is published (and removed when the emulator stops) with the BlueZ `sdptool` utility, which recent BlueZ versions no longer provide or enable by default: when it fails a warning is logged and the client must be configured with the RFCOMM channel shown at startup.
+- The emulator performs no authentication: any Bluetooth device which can reach the RFCOMM channel (e.g., a paired one) can connect.
 - Bluetooth RFCOMM cannot loop back to the same adapter: the Bluetooth client must run on a different physical device (a phone, a tablet or another computer), not on the same machine as the emulator.
 - On macOS the terminal application may need Bluetooth permission (*System Settings* → *Privacy & Security* → *Bluetooth*).
 - The list of paired Bluetooth devices can be inspected with the `elm.bluetooth.list_devices()` helper (macOS: paired devices and SPP channel; Windows: the *Standard Serial over Bluetooth link* COM ports read from the `BTHENUM` registry keys, skipping the placeholder entries with the null MAC address; Linux: `bluetoothctl devices`).

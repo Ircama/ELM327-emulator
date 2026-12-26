@@ -48,6 +48,7 @@ reused but inverted:
 import atexit
 import logging
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -78,6 +79,9 @@ RFCOMM_PROTOCOL = 3
 BDADDR_ANY = "00:00:00:00:00:00"
 # Unknown local Bluetooth adapter address.
 MD_UNKNOWN_ADAPTER = "?"
+# Seconds a write to the client may take before the link is considered lost
+# (the read timeout of the client socket is much shorter).
+WRITE_TIMEOUT = 5
 # Winsock/BlueZ errors meaning "the requested channel is taken".
 _CHANNEL_BUSY_ERRNOS = (10013, 10048, 98)  # WSAEACCES, WSAEADDRINUSE, EADDRINUSE
 
@@ -122,6 +126,9 @@ class _SocketRFCOMMBackend:
     because the OS Bluetooth stack already reserved channel 1), the next free
     channel is selected automatically.
     """
+
+    dropped = False  # True when a connected client has been lost
+    _sdp_handle = None  # handle of the SDP record published with sdptool
 
     def __init__(self, name, channel, backlog=1):
         if not hasattr(socket, "AF_BLUETOOTH"):
@@ -212,17 +219,63 @@ class _SocketRFCOMMBackend:
             if not os.path.exists(tool):
                 continue
             try:
-                subprocess.run(
+                result = subprocess.run(
                     [tool, "add", "--channel=%d" % self._channel,
                      "--name=%s" % self._name, "SP"],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    timeout=10)
-                logging.debug(
-                    "Bluetooth SDP record published on channel %d "
-                    "via %s.", self._channel, tool)
+                    capture_output=True, text=True, timeout=10)
             except (OSError, subprocess.SubprocessError) as e:
-                logging.debug("Cannot publish SDP record with %s: %s", tool, e)
+                logging.warning(
+                    "Cannot publish the Bluetooth SDP record with %s: %s",
+                    tool, e)
+                return
+            if result.returncode != 0:
+                logging.warning(
+                    "The Bluetooth SDP record was not published by %s "
+                    "(sdptool is deprecated in recent BlueZ versions; "
+                    "clients must be configured with channel %d): %s",
+                    tool, self._channel,
+                    (result.stderr or result.stdout).strip())
+                return
+            self._sdp_handle = self._find_sdp_handle(tool)
+            logging.debug(
+                "Bluetooth SDP record %s published on channel %d via %s.",
+                self._sdp_handle, self._channel, tool)
             return
+
+    def _find_sdp_handle(self, tool):
+        """Return the handle of the record just published (None if unknown)."""
+        try:
+            listing = subprocess.run(
+                [tool, "browse", "local"], capture_output=True, text=True,
+                timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            return None
+        handle = None
+        for record in re.split(r"\n\s*\n", listing):
+            if re.search(r"Service Name:\s*%s\s*$" % re.escape(self._name),
+                         record, re.MULTILINE):
+                found = re.search(r"Service RecHandle:\s*(0x[0-9A-Fa-f]+)",
+                                  record)
+                if found:
+                    handle = found.group(1)  # the last one is the new one
+        return handle
+
+    def _remove_sdp(self):
+        """Remove the SDP record published by _publish_sdp()."""
+        handle, self._sdp_handle = self._sdp_handle, None
+        if handle is None:
+            return
+        for tool in ("/usr/bin/sdptool", "/usr/local/bin/sdptool",
+                     "/bin/sdptool"):
+            if os.path.exists(tool):
+                try:
+                    subprocess.run(
+                        [tool, "del", handle], stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL, timeout=10)
+                except (OSError, subprocess.SubprocessError) as e:
+                    logging.debug(
+                        "Cannot remove SDP record %s: %s", handle, e)
+                return
 
     def accept(self, timeout):
         if self._client is not None:
@@ -266,7 +319,11 @@ class _SocketRFCOMMBackend:
         if self._client is None:
             return 0
         try:
+            # A slow client must not be dropped because of the short read
+            # timeout, which only keeps the emulator loop responsive
+            self._client.settimeout(WRITE_TIMEOUT)
             self._client.sendall(bytes(data))
+            self._client.settimeout(self.timeout)
         except OSError as e:
             logging.debug("Bluetooth write failed: %s", e)
             self._drop_client()
@@ -280,6 +337,7 @@ class _SocketRFCOMMBackend:
             except OSError:
                 pass
             self._client = None
+            self.dropped = True
 
     @property
     def connected(self):
@@ -300,6 +358,7 @@ class _SocketRFCOMMBackend:
 
     def close(self):
         self._drop_client()
+        self._remove_sdp()
         try:
             self._listen.close()
         except OSError:
@@ -402,6 +461,8 @@ if IS_MACOS and _macos_import_error is None:  # pragma: no cover - macOS only
     class _MacOSBackend:
         """IOBluetooth SPP server: publishes SDP and accepts RFCOMM channels."""
 
+        dropped = False  # True when a connected client has been lost
+
         def __init__(self, name, channel, backlog=1):
             self._name = name
             self._address = MD_UNKNOWN_ADAPTER
@@ -493,6 +554,7 @@ if IS_MACOS and _macos_import_error is None:  # pragma: no cover - macOS only
                 return False
             self._delegate.channel = channel
             self._delegate.closed = False
+            del self._delegate.rx[:]  # data left by the previous client
             self._client = channel
             logging.info(
                 "Bluetooth client connected to SPP service '%s' "
@@ -533,6 +595,7 @@ if IS_MACOS and _macos_import_error is None:  # pragma: no cover - macOS only
             channel = self._client
             self._client = None
             if channel is not None:
+                self.dropped = True
                 try:
                     channel.closeChannel()
                 except Exception:
@@ -629,6 +692,16 @@ class BluetoothSerial:
     @property
     def client_connected(self):
         return bool(self.backend and self.backend.connected)
+
+    def take_dropped(self):
+        """
+        Return True once if a connected client has been lost (also during a
+        write) since the previous call.
+        """
+        if self.backend is None:
+            return False
+        dropped, self.backend.dropped = self.backend.dropped, False
+        return dropped
 
     # ----- pyserial compatible I/O -------------------------------------
     def read(self, n=1):
