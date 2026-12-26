@@ -606,11 +606,7 @@ class Interpreter(Cmd):
             print ("Invalid format.")
             return
         self.emulator.threadState = self.emulator.THREAD.ACTIVE
-        if (self.emulator.net_port or self.emulator.slcan_port or
-                self.emulator.kline_port):  # get_pty() would open a new pty
-            device = self.emulator.get_port_name()
-        else:
-            device = self.emulator.get_pty()
+        device = get_device_name(self.emulator)
         if device:
             print("Backend emulator resumed. Running on %s" % device)
         else:
@@ -969,6 +965,16 @@ class Interpreter(Cmd):
                 sys.exit(1)
 
 
+def get_device_name(emulator):
+    """
+    Return the name of the port used by the emulator, opening the pty only
+    when it is the selected interface.
+    """
+    if emulator.net_port or emulator.slcan_port or emulator.kline_port:
+        return emulator.get_port_name()
+    return emulator.get_pty()
+
+
 def set_scenario(emulator, scenario):
     if scenario and scenario in [
             sc for sc in emulator.ObdMessage]:
@@ -1279,7 +1285,7 @@ def main():
 
     if args.batch_mode and args.daemon_mode:
         try:
-            print(emulator.get_pty())
+            print(get_device_name(emulator))
             print('ELM327-emulator service STARTED')
             if args.scenario[0]:
                 set_scenario(emulator, args.scenario[0])
@@ -1320,7 +1326,7 @@ def main():
         try:
             with context:
                 print('ELM327-emulator daemon service STARTED on ',
-                    emulator.get_pty())
+                    get_device_name(emulator))
                 if args.scenario[0]:
                     set_scenario(emulator, args.scenario[0])
                 emulator.run()
@@ -1347,7 +1353,7 @@ def main():
                 # warns when the TCP/IP port is reachable from other hosts.
                 pty_name = session.get_port_name(extended=True)
             else:
-                pty_name = session.get_pty()
+                pty_name = get_device_name(session)
                 if pty_name == None:
                     print(NO_PTY)
                 else:
