@@ -447,7 +447,8 @@ def obd_dictionary():
                             .replace("'", "\\\'") + " \\r'"
             if p_resp:
                 list_resp.append(p_resp)
-                if response.value and hasattr(response.value, 'magnitude'):
+                if (response.value is not None and
+                        hasattr(response.value, 'magnitude')):
                     list_vals[p_resp]='{!s}'.format(response.value)\
                         .replace('"', "\\'")\
                         .replace("'", "\\'")
