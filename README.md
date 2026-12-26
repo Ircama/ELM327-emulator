@@ -944,6 +944,8 @@ Special return values:
 
 Check the *Tasks* class in [elm.py](elm/elm.py) for a list of the available variables initialized by its `__init__()` method.
 
+A task needing time to complete can return `(self.NA('78'), Tasks.RETURN.CONTINUE, None)` (*requestCorrectlyReceived-ResponsePending*). After sending this answer, the emulator calls the `run()` method again every 0.1 seconds with the same request, until the task returns the final answer, which is sent without waiting for a new request from the client.
+
 ### Task namespaces
 
 A task can exploit its own namespace, which is related to a specific task instance, that can remain active for subsequent requests if handled with `Tasks.RETURN.CONTINUE`. A task can also use the shared namespace of the ECU, which is associated to any kind of request referring to the same ECU ID. Notice that requests do not necessarily need to invoke a `'Task'` to access the ECU shared namespace: also `'ResponseFooter'` and `'ResponseHeader'` can reference the ECU shared namespace.
