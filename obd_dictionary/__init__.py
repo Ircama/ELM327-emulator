@@ -481,7 +481,8 @@ def obd_dictionary():
 
         # print all data
         print("        " + repr(cmd.name) + ": {")
-        print("            'Request': '^" + cmd.command.decode() +
+        # The emulator removes the spaces from the received requests
+        print("            'Request': '^" + cmd.command.decode().replace(' ', '') +
               "' + ELM_FOOTER,")
         descr_list = cmd.desc.split(SEP)
         print("            'Descr': '" + descr_list[0] + "',")
