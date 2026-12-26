@@ -1243,7 +1243,7 @@ class Elm:
         :param extended: False or True
         :return: string
         """
-        if self.sock_inet:
+        if self.sock_inet or self.net_port:
             if self.net_port:
                 postfix = ''
                 if self.net_is_exposed():
