@@ -186,6 +186,35 @@ def supported_pids_bitmap(emulator, service='09', first_pid=0x01,
     return generate_pids_bitmap(sorted(pids))
 
 
+# Protocols of the ELM327 (ATSP), with the description returned by ATDP
+PROTOCOLS = {
+    '1': 'SAE J1850 PWM',
+    '2': 'SAE J1850 VPW',
+    '3': 'ISO 9141-2',
+    '4': 'ISO 14230-4 (KWP 5BAUD)',
+    '5': 'ISO 14230-4 (KWP FAST)',
+    '6': 'ISO 15765-4 (CAN 11/500)',
+    '7': 'ISO 15765-4 (CAN 29/500)',
+    '8': 'ISO 15765-4 (CAN 11/250)',
+    '9': 'ISO 15765-4 (CAN 29/250)',
+    'A': 'SAE J1939 (CAN 29/250)',
+    'B': 'USER1 (CAN 11/125)',
+    'C': 'USER2 (CAN 11/50)'
+}
+
+
+def current_protocol(emulator):
+    """
+    Return the protocol number, in the format of ATDPN.
+
+    :param emulator: ELM327 emulator instance (self)
+    :return: the number selected with ATSP or ATTP, or 'A6' when the protocol
+        is searched automatically (protocol 0, or a number with an 'A')
+    """
+    protocol = str(emulator.counters.get('cmd_proto') or '0')
+    return protocol if protocol in PROTOCOLS else 'A6'
+
+
 ELM_R_OK = ST("OK")
 ELM_R_UNKNOWN = ST("?")
 ELM_FOOTER = r'[0123456]?$'
@@ -335,18 +364,15 @@ ObdMessage = {
             'Exec': 'time.sleep(0.5)',
             'ResponseHeader': \
                 lambda self, cmd, pid, uc_val: \
-                    ST('AUTO, ISO 15765-4 (CAN 11/500) ') \
-                    if "cmd_proto" not in self.counters or \
-                        not self.counters['cmd_proto'] or \
-                        self.counters['cmd_proto'] == "0" or \
-                        self.counters['cmd_proto'] == "6" \
-                    else ST("ISO 15765-4 (CAN 11/500)")
+                    ST(('AUTO, ' if len(current_protocol(self)) > 1 else '') +
+                       PROTOCOLS[current_protocol(self)[-1]])
         },
         'AT_DESCRIBE_PROTO_N': {
             'Request': '^ATDPN$',
             'Descr': 'AT Display Protocol Number',
             'Exec': 'time.sleep(0.5)',
-            'Response': ST("A6")
+            'ResponseHeader': \
+                lambda self, cmd, pid, uc_val: ST(current_protocol(self))
         },
         'AT_ECHO': {
             'Request': '^ATE[01]$',
@@ -478,9 +504,9 @@ ObdMessage = {
             'Response': ELM_R_OK
         },
         'AT_PROTO': {
-            'Request': '^ATSP[0-9A-C]$',
+            'Request': '^ATSP(A?[0-9A-C]|[0-9BC]A)$',  # A: automatic search
             'Descr': 'AT PROTO',
-            'Exec': 'self.counters["cmd_proto"] = cmd[4] or None',
+            'Exec': 'self.counters["cmd_proto"] = cmd[4:]',
             'Log': '"set PROTO %s", self.counters["cmd_proto"]',
             'Response': ELM_R_OK
         },
@@ -509,7 +535,8 @@ ObdMessage = {
         'AT_TRY_PROTO': {
             'Request': '^ATTP[0-9A-F]+$',
             'Descr': 'AT TRY PROTO',
-            'Exec': 'self.counters["cmd_try_proto"] = int(cmd[4:], 16)',
+            'Exec': 'self.counters["cmd_try_proto"] = int(cmd[4:], 16); '
+                    'self.counters["cmd_proto"] = cmd[4:]',
             'Log': '"Try protocol %s", self.counters["cmd_try_proto"]',
             'Response': ELM_R_OK
         },

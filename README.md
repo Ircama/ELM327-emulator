@@ -359,7 +359,7 @@ Special setter  |Related AT/ST command  |Handled|Description                    
 `cmd_atkw`      |*ATKW*, *ATKW0*, *ATKW1*|Yes   |Display or set keyword           |AT_DKW, AT_SKW
 `cmd_version`   |*ATI*, *ATWS*, *ATZ*   |Yes    |ELM version (def. *ELM327 v1.5*) |AT_I, AT_WARM_START, AT_RESET
 `cmd_fcsm`      |*ATFCSM m* (m = mode)  |No     |Set flow control to mode m       |AT_FCSM
-`cmd_proto`     |*ATSPx* (x=hex digit)  |No     |Set protocol                     |AT_PROTO
+`cmd_proto`     |*ATSPx*, *ATTPx* (x=hex digit, also *Ax*) |No |Set protocol       |AT_PROTO, AT_TRY_PROTO
 `cmd_memory`    |*ATM0*, *ATM1*         |No     |Set Memory off or on             |AT_MEMORY
 `cmd_fcsh`      |*ATFCSHx* (x=hex digit)|No     |Set FLOW CONTROL set HEADER      |AT_FCSH
 `cmd_fcsd`      |*ATFCSDx* (x=hex digit)|No     |Set FLOW CONTROL set DATA        |AT_FCSD
