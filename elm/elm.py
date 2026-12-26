@@ -1409,9 +1409,8 @@ class Elm:
                 self.terminate()
                 return None
             try:
-                connected = self.bt_fd.client_connected
                 c = self.bt_fd.read(bytes)
-                if connected and not self.bt_fd.client_connected:
+                if self.bt_fd.take_dropped():
                     # Same behaviour as the TCP/IP port
                     self.reset(0)
                     return None
@@ -1423,7 +1422,8 @@ class Elm:
             if 'cmd_echo' not in self.counters or (
                     'cmd_echo' in self.counters and
                     self.counters['cmd_echo']):
-                self.bt_fd.write(c)
+                if c:
+                    self.bt_fd.write(c)
             return c
 
         # Process serial (COM or device)
