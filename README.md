@@ -310,7 +310,7 @@ The related requests are answered with the ISO-TP single or multiple frame encod
 ```shell
 test ath1
 test 03
-# '7E8 10 09 43 01 43 01 96 02 \r7E8 21 34 04 20 00 00 00 00 \r\r>'
+# '7E8 10 08 43 03 01 43 01 96 \r7E8 21 02 34 00 00 00 00 00 \r\r>'
 ```
 
 A mode 04 request (*Clear DTC*) clears the DTC lists, so that subsequent mode 03, 07 and 0A requests answer the "no DTC" response (*43 00*, *47 00* and *4A 00*); *ATZ* or *ATD* restore the configured DTCs.
