@@ -1951,9 +1951,9 @@ ObdMessage = {
             'Descr': 'Total Distance Traveled',
             'Header': ECU_ADDR_E,
             'Response': [
-                HD(ECU_R_ADDR_H) + SZ('06') + DT('61 A6 00 00 EA 5C'),
-                HD(ECU_R_ADDR_H) + SZ('06') + DT('61 A6 00 00 EA 5C'),
-                HD(ECU_R_ADDR_H) + SZ('06') + DT('61 A6 00 00 EA 5D'),
+                HD(ECU_R_ADDR_E) + SZ('06') + DT('41 A6 00 00 EA 5C'),
+                HD(ECU_R_ADDR_E) + SZ('06') + DT('41 A6 00 00 EA 5C'),
+                HD(ECU_R_ADDR_E) + SZ('06') + DT('41 A6 00 00 EA 5D'),
             ]
         },
     # ------------------------------------------------------------
