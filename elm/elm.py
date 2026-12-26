@@ -577,6 +577,7 @@ class Elm:
         self.sock_inet = None
         self.fw_sock_inet = None
         self.fw_serial_fd = None
+        self.fw_reply = None  # (request, answer) of the last forwarded line
         self.sock_conn = None
         self.sock_addr = None
         self.thread = None
@@ -1203,14 +1204,21 @@ class Elm:
                 if not self.serial_client():
                     return False
             if self.fw_serial_fd:
-                if i:
-                    self.fw_serial_fd.write(i)
-                    logging.info(
-                        "Write forward data: %s", repr(i))
-                proxy_data = self.fw_serial_fd.read(1024)
+                try:
+                    if i:
+                        self.fw_serial_fd.write(i)
+                        logging.info(
+                            "Write forward data: %s", repr(i))
+                    proxy_data = self.fw_serial_fd.read(1024)
+                except (serial.SerialException, OSError) as e:
+                    logging.error(
+                        "The serial link of the OBDII interface failed: %s",
+                        e)
+                    self.close_forward_serial()
+                    return False
                 logging.info(
                     "Read forward data: %s", repr(proxy_data))
-                return repr(proxy_data)
+                return proxy_data.decode("utf-8", "ignore") or None
             return False
 
         if not self.forward_net_host or not self.forward_net_port:
@@ -1223,19 +1231,47 @@ class Elm:
                     self.fw_sock_inet.sendall(i)
                     logging.info(
                         "Write forward data: %s", repr(i))
-                except BrokenPipeError:
+                except OSError:
                     logging.error(
                         "The network link of the OBDII interface dropped.")
+                    self.close_forward_net()
+                    return False
             try:
                 proxy_data = self.fw_sock_inet.recv(1024)
-                logging.info(
-                    "Read forward data: %s", repr(proxy_data))
-                return proxy_data.decode("utf-8", "ignore")
             except socket.timeout:
                 logging.info(
                     "No forward data received.")
                 return None
+            except OSError as e:
+                logging.error(
+                    "The network link of the OBDII interface failed: %s", e)
+                self.close_forward_net()
+                return False
+            if not proxy_data:
+                logging.error(
+                    "The network link of the OBDII interface was closed.")
+                self.close_forward_net()
+                return False
+            logging.info(
+                "Read forward data: %s", repr(proxy_data))
+            return proxy_data.decode("utf-8", "ignore")
         return False
+
+    def close_forward_net(self):
+        """Close the forward socket, so that it is reopened when needed."""
+        try:
+            self.fw_sock_inet.close()
+        except Exception:
+            pass
+        self.fw_sock_inet = None
+
+    def close_forward_serial(self):
+        """Close the forward serial port, so that it is reopened when needed."""
+        try:
+            self.fw_serial_fd.close()
+        except Exception:
+            pass
+        self.fw_serial_fd = None
 
     def get_port_name(self, extended=False):
         """
@@ -1483,8 +1519,12 @@ class Elm:
             first = False
             buffer += c
 
+        self.fw_reply = None
         try:
-            self.send_receive_forward((buffer + '\r').encode())
+            # The answer is kept for handle_request(), which reports the
+            # requests missing in the dictionary: the request is sent only once
+            self.fw_reply = (
+                buffer, self.send_receive_forward((buffer + '\r').encode()))
         except Exception as e:
             logging.error('Forward Write error: %s', e)
         return buffer
@@ -2622,7 +2662,11 @@ class Elm:
         if cmd == '':
             logging.info("No ELM command")
             return header, cmd, ""
-        fw_data = self.send_receive_forward((cmd + '\r').encode())
+        fw_reply, self.fw_reply = self.fw_reply, None
+        if fw_reply and fw_reply[0] == org_cmd:  # already forwarded
+            fw_data = fw_reply[1]
+        else:
+            fw_data = self.send_receive_forward((cmd + '\r').encode())
         if fw_data is not False:
             self.counters["unknown_" + repr(cmd) + "_R"] = repr(fw_data)
         if (fw_data is not False and
