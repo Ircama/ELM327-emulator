@@ -315,6 +315,10 @@ test 03
 
 A mode 04 request (*Clear DTC*) clears the DTC lists, so that subsequent mode 03, 07 and 0A requests answer the "no DTC" response (*43 00*, *47 00* and *4A 00*); *ATZ*, *ATWS* or *ATD* restore the configured DTCs.
 
+## Requests without an ECU answer
+
+When a request matches a dictionary entry which defines no response (the ECU does not answer), the emulator reports `NO DATA`, as a real ELM327 adapter does, instead of staying silent.
+
 ## Multiple PIDs in a single request
 
 The *car* scenario supports mode 01 requests including up to six PIDs (ref. SAE J1979), like `010C0D0110`, returning the data of every supported PID in a single ISO-TP response (multiple CAN frames when the answer is longer than 7 bytes):
@@ -359,7 +363,7 @@ Special setter  |Related AT/ST command  |Handled|Description                    
 `cmd_atkw`      |*ATKW*, *ATKW0*, *ATKW1*|Yes   |Display or set keyword           |AT_DKW, AT_SKW
 `cmd_version`   |*ATI*, *ATWS*, *ATZ*   |Yes    |ELM version (def. *ELM327 v1.5*) |AT_I, AT_WARM_START, AT_RESET
 `cmd_fcsm`      |*ATFCSM m* (m = mode)  |No     |Set flow control to mode m       |AT_FCSM
-`cmd_proto`     |*ATSPx*, *ATTPx* (x=hex digit, also *Ax*) |No |Set protocol       |AT_PROTO, AT_TRY_PROTO
+`cmd_proto`     |*ATSPx*, *ATTPx* (x=hex digit, also *Ax*) |No |Set protocol (reported by *ATDP* and *ATDPN*; protocol 0 or *Ax* is shown as automatic, `AUTO, ...` and `A6` respectively) |AT_PROTO, AT_TRY_PROTO, AT_DESCRIBE_PROTO, AT_DESCRIBE_PROTO_N
 `cmd_memory`    |*ATM0*, *ATM1*         |No     |Set Memory off or on             |AT_MEMORY
 `cmd_fcsh`      |*ATFCSHx* (x=hex digit)|No     |Set FLOW CONTROL set HEADER      |AT_FCSH
 `cmd_fcsd`      |*ATFCSDx* (x=hex digit)|No     |Set FLOW CONTROL set DATA        |AT_FCSD
@@ -1272,6 +1276,8 @@ ELM327-emulator is running on Bluetooth RFCOMM/SPP server 'ELM327' on channel 5 
 
 A specific channel can be requested with the `-k` option (`python3 -m elm -s car -w -k 1`). Channel `1` is the SPP default; when it is already reserved by the operating system (which is normal on Windows, where the Bluetooth stack keeps channels 1-4 for its own services), the emulator selects the first free channel automatically and reports it.
 
+When the Bluetooth client disconnects, the emulator resets its state (as it does for the TCP/IP port) and accepts a new client without being restarted.
+
 The implementation selects the platform backend automatically (the same technique adopted by the sibling project [PT-P300BT](https://github.com/Ircama/PT-P300BT) for the reverse role, i.e. a Bluetooth *client*):
 
 - **Windows**: the Winsock Bluetooth stack is used directly through the standard `socket` module (`AF_BLUETOOTH`/`BTHPROTO_RFCOMM`). No kernel-mode driver is needed, so **com0com is not required**. Windows does not allow publishing the SDP service record from user mode, therefore the client should be configured with the RFCOMM channel shown at startup.
@@ -1309,6 +1315,8 @@ candump can0                            # or any other SocketCAN application
 
 The implemented SLCAN commands are the version/serial/status queries (`V`, `N`, `F`), the channel and bitrate configuration commands (`S`, `O`, `C`, ...) and the frame transmission (`t`/`T` for 11/29 bit identifiers); transmitted frames are acknowledged with `z`, invalid frames with the bell character. The requests received on the bus are reassembled with the ISO-TP protocol (ISO 15765-2), processed with the configured scenario, and the answers are sent back as ISO-TP single or multiple frames (the consecutive frames are sent after the flow control frame of the tester).
 
+The flow control frames of the tester are honoured: the block size (consecutive frames sent before waiting for another flow control frame) and the separation time (STmin, in milliseconds or in 100-900 microseconds) are applied; a *wait* status extends the waiting time by one second and, if no further flow control frame arrives, the answer is discarded; an *overflow/abort* status discards the answer. If no flow control frame arrives within 0.5 seconds, the answer is sent anyway. Requests whose consecutive frames have a wrong ISO-TP sequence number are discarded.
+
 Notes:
 
 - The emulator answers for the ECUs of the selected scenario, i.e. it emulates the *bus*: it does not yet forward the requests to a real CAN interface. A CAN/K-Line backend able to reach real ECUs, and the 29 bit response mapping, are not implemented (ref. issues [#19](https://github.com/Ircama/ELM327-emulator/issues/19) and [#49](https://github.com/Ircama/ELM327-emulator/issues/49)).
@@ -1342,10 +1350,10 @@ Note: while the ELM327 emulation understands the AT commands of the adapter, thi
 
 ## Forwarder options
 
-In order to verify and improve its dictionary, *ELM327-emulator* allows acting as a proxy between a software application and a real OBD-II device. Whenever the
-OBD-II interface provides data to the application which the dictionary does not include, a warning is shown reporting the answer from the OBD-II interface; besides, a related `unknown_<command>_R` element is added to the `counters`, with the last returned answer from the OBD-II interface, to allow subsequent verifications. The dictionary can then be manually edited to align the *ELM327-emulator* behaviour with the answer returned by the OBD-II interface.
+In order to verify and improve its dictionary, *ELM327-emulator* allows acting as a forwarder between a software application and a real OBD-II device: every line received from the application is also sent (once) to the OBD-II interface. The application always receives the emulated answers (a request missing in the dictionary is answered with `NO DATA`, or `?` for an AT command); the answers of the OBD-II interface are not returned to it, they are only logged. Whenever the
+OBD-II interface provides data which the dictionary does not include, a warning is shown reporting its answer; besides, a related `unknown_<command>_R` element is added to the `counters`, with the last returned answer from the OBD-II interface, to allow subsequent verifications. The dictionary can then be manually edited to align the *ELM327-emulator* behaviour with the answer returned by the OBD-II interface.
 
-To act as a proxy, *ELM327-emulator* can either expose the virtual serial device or the TCP network port to the application; then it connects the OBD-II interface through an internal forwarder component, allowing serial communication or TCP/IP networking.
+To act as a proxy, *ELM327-emulator* can either expose the virtual serial device or the TCP network port to the application; then it connects the OBD-II interface through an internal forwarder component, allowing serial communication or TCP/IP networking. If the link with the OBD-II interface drops, an error is logged and the connection is reopened with the next request (an initial connection failure terminates the emulator).
 
 The selection of the interface exposed to the application is done via the standard options: by default the pseudo-tty device is used; alternatively, the `-n` option allows using a local TCP/IP port (e.g., `-n 35000`).
 
@@ -1357,7 +1365,7 @@ Example.
 
 - In a window, run a simulated OBD-II interface connected via TCP network: `python3 -m elm -s car -n 20000`. Then optionally set `loglevel debug`.
 - In another window, run *ELM327-emulator* configured as forwarder to the local TCP port 20000 and exposing a network port 35000: `python3 -m elm -s car -n 35000 -N 20000 -H localhost`.
-- In a third window, run a telnet client: `elnet localhost 35000`. Write `at@1` and press enter. Check the logs in the other windows.
+- In a third window, run a telnet client: `telnet localhost 35000`. Write `at@1` and press enter. Check the logs in the other windows.
 - Close the telnet client. Run an *OBD* application, select Wifi communication, IP address 127.0.0.1, port 35000. Check the logs in the other windows. You should succeed in connecting the application.
 
 ## Logging and monitoring
