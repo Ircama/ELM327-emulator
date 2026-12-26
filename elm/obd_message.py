@@ -111,10 +111,10 @@ def dtc_frames(emulator, dtc_list, sid, header=ECU_R_ADDR_E):
     Build the ISO-TP answer of a request returning DTCs (modes 03, 07 and 0A)
     from a list of DTCs, framing it as single or multiple CAN frames.
 
-    When no DTC is stored the answer is the service ID followed by a zero byte
-    (e.g. '43 00'), which is the answer of the real ECUs (it is the convention
-    handled by the diagnostic libraries) and it is consistent with PID 01,
-    which reports a zero DTC count.
+    On CAN, the service ID is followed by the number of DTCs and then by the
+    DTCs (ref. SAE J1979), e.g. '43 01 01 43' for P0143. When no DTC is stored
+    the answer is '43 00', consistent with PID 01, which reports a zero DTC
+    count.
 
     :param emulator: ELM327 emulator instance (self), used to check the
         'cmd_dtc_cleared' counter set by the mode 04 request
@@ -123,16 +123,14 @@ def dtc_frames(emulator, dtc_list, sid, header=ECU_R_ADDR_E):
     :param header: response header (CAN identifier)
     :return: response string to be computed by handle_response()
     """
-    data = [sid]
+    data = []
     if not emulator.counters.get("cmd_dtc_cleared"):
         for dtc in dtc_list:
             dtc = (dtc or '').replace(' ', '').upper()
             if len(dtc) % 2:
                 continue  # skip invalid DTCs (odd number of digits)
             data += [dtc[i:i + 2] for i in range(0, len(dtc), 2)]
-    if len(data) == 1:  # no DTC stored
-        data.append('00')
-    return iso_tp_frames(data, header)
+    return iso_tp_frames([sid, "%02X" % (len(data) // 2)] + data, header)
 
 
 def dtc_count(emulator):
