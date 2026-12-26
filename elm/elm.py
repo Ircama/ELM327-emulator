@@ -2537,7 +2537,9 @@ class Elm:
                     if 'RESPONSE' in uc_val:
                         r_response = uc_val['RESPONSE']
                     if not any([r_response, r_header, r_footer]):
-                        return header, cmd, None
+                        # The ECU sends no answer: the adapter reports it
+                        return header, cmd, (
+                            ST('NO DATA') if len_hex(cmd) else None)
                     if isinstance(r_response, (list, tuple)):
                         r_response = self.choice(r_response)
                     return header, cmd, r_header + r_response + r_footer
