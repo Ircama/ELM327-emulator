@@ -535,7 +535,7 @@ Syntax: `edit PID <position> <replaced bytes>`
 
 PID is an element name in the `ObdMessage` dictionary for the current scenario and with an associated static `'Response'`.
 
-Position is a number starting from 0, which can be decimal (e.g., `edit VIN 10 AA BB CC DD`) or in any other format (`0o` for octal, `0x` for hex, `0b` for binary; example: `edit VIN 0x0A AA BB CC DD`).
+Position is a number starting from 0, which can be decimal (e.g., `edit VIN 10 AA BB CC DD`) or in any other format (`0o` for octal, `0x` for hex, `0b` for binary; example: `edit VIN 0x0A AA BB CC DD`). If the `'Response'` includes more `DT()` elements, the position is counted over all of them.
 
 Replaced bytes is a string of hexadecimal digits in any format.
 
