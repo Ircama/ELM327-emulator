@@ -8,6 +8,7 @@
 ###########################################################################
 
 from setuptools import setup, find_packages
+from email import message_from_file
 import re
 import os
 import sys
@@ -60,7 +61,12 @@ if mo:
 else:
     raise RuntimeError("Unable to find version string in %s." % (VERSIONFILE,))
 
-if os.environ.get('GITHUB_RUN_NUMBER') is not None:
+if os.path.exists('PKG-INFO'):
+    # Building from the published source package: keep its version, otherwise
+    # pip rejects the package. The code below is only for the repository.
+    with open('PKG-INFO', encoding='utf-8') as pkg_info:
+        verstr = message_from_file(pkg_info)['Version']
+elif os.environ.get('GITHUB_RUN_NUMBER') is not None:
     version_list_pypi = [
         a for a in versions(PACKAGE_NAME, 'pypi') if a.startswith(verstr)]
     version_list_testpypi = [
