@@ -217,6 +217,9 @@ class KLineServer:
             return
         self.rx.append(byte)
         if self.rx_length is not None:
+            if len(self.rx) == 4 and self.rx[0] & 0x3F == 0:
+                # No length in the format byte: this is the length byte
+                self.rx_length = byte + 1
             # format byte + target + source + data + checksum
             if len(self.rx) >= 4 + self.rx_length:
                 self.handle_message()
@@ -235,7 +238,8 @@ class KLineServer:
                           checksum, message[-1])
             return
         target, source = message[1], message[2]
-        data = message[3:-1]
+        has_length_byte = message[0] & 0x80 and message[0] & 0x3F == 0
+        data = message[4 if has_length_byte else 3:-1]
         if not data:
             return
         self.iso_9141 = message.startswith(KLINE_ISO_9141_REQUEST)
@@ -292,10 +296,10 @@ class KLineServer:
         if not payload:
             return
         for index, data in enumerate(split_answer(payload)):
-            if len(data) > 0x3F:
+            if len(data) > 0xFF:
                 logging.warning('K-Line answer too long (%d bytes); it is '
                                 'truncated', len(data))
-                data = data[:0x3F]
+                data = data[:0xFF]
             if index:
                 time.sleep(KLINE_MESSAGE_GAP)
             # The response addresses the tester (target) and comes from the
@@ -366,6 +370,8 @@ class KLineServer:
         """
         if self.iso_9141:
             message = bytearray(KLINE_ISO_9141_ANSWER)
+        elif len(data) > 0x3F:  # the length needs an additional byte
+            message = bytearray([0x80, target, source, len(data)])
         else:
             message = bytearray([0x80 | (len(data) & 0x3F), target, source])
         message += bytes(data)
